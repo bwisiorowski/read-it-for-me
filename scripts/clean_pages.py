@@ -252,13 +252,14 @@ def clean_page(page: dict, stats: dict) -> list[dict]:
 
 
 def split_paragraphs(lines: list[dict], stats: dict) -> list[list[dict]]:
-    """Group one page's cleaned lines, in reading order: a bigger gap or a change of tag starts a paragraph."""
-    # shortcut: the story line right after a letter stays in the letter's paragraph (note 2), also break on a size change if that matters
+    """Group one page's cleaned lines, in reading order: a bigger gap or a change of tag or size starts a paragraph."""
+    # shortcut: paragraphs inside a small-font letter stay together (idx 34), use a line gap per size if a book needs it
     limit = PARAGRAPH_GAP * stats["line_gap"]
     paragraphs = []
     for line in lines:
         prev = paragraphs[-1][-1] if paragraphs else None
-        if prev and prev["tag"] == line["tag"] and round(line["y0"] - prev["y0"], 1) <= limit:
+        same_kind = prev and prev["tag"] == line["tag"] and prev["size"] == line["size"]
+        if same_kind and round(line["y0"] - prev["y0"], 1) <= limit:
             paragraphs[-1].append(line)
         else:
             paragraphs.append([line])

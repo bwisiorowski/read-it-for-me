@@ -310,7 +310,8 @@ def test_split_paragraphs_finds_a_new_paragraph_beside_a_drop_cap():
     assert [paragraph[0]["text"][:6] for paragraph in result] == ["“Well,", "“I’ve "]
 
 
-# the end of the letter on idx 54 (numbers from the raw JSON), the one place where the indent finds a break the gap misses
+# letter endings as extracted (numbers from the raw JSON)
+# the gap misses both story breaks, and on idx 34 the indent misses it too, so only the size change finds them
 IDX54 = [
     tagged("body", "with him; you will like him, won’t you?", x0=36.0, y0=623.6),
     tagged("body", "“Forgive me, remember and love your", x0=61.9, y0=650.8, size=10.8),
@@ -318,14 +319,26 @@ IDX54 = [
     tagged("body", "I read that letter over and over again for a long time; tears", x0=64.8, y0=691.3),
     tagged("body", "At last it fell from my hands and I hid my face.", x0=36.0, y0=712.9),
 ]
+IDX34 = [
+    tagged("body", "insulting, even in thought, her who so loved and so loves you.’”", x0=61.9, y0=410.3, size=10.8),
+    tagged("body", "“Yes, yes; that’s exactly what I was thinking!” cried Nastenka, and he", x0=36.0, y0=434.9),
+    tagged("body", "beamed with delight.", x0=36.0, y0=456.5),
+]
 
 
 def test_split_paragraphs_idx54_where_gap_and_indent_disagree():
-    # gap right: the letter has no indent, but +27.2 starts a paragraph
-    # gap wrong, a known miss: the story resumes at the indent after +24.7, under the 25.92 limit
+    # the letter has no indent, but +27.2 starts a paragraph
+    # the story resumes at the indent after only +24.7, under the 25.92 limit, in a bigger font
     result = split_paragraphs(IDX54, STATS)
-    assert sizes(result) == [1, 4]
-    assert result[1][0]["text"].startswith("“Forgive me")
+    assert sizes(result) == [1, 2, 2]
+    assert [paragraph[0]["text"][:6] for paragraph in result] == ["with h", "“Forgi", "I read"]
+
+
+def test_split_paragraphs_idx34_story_resumes_after_a_letter():
+    # at the margin after +24.6, so only the bigger font marks the break
+    result = split_paragraphs(IDX34, STATS)
+    assert sizes(result) == [1, 2]
+    assert result[1][0]["text"].startswith("“Yes, yes")
 
 
 @pytest.mark.parametrize("k", [0, 1])
