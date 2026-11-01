@@ -3,16 +3,22 @@ import json
 
 import pytest
 
-from clean_pages import (book_stats, chapter_starts, chars, classify_pages, join_drop_cap, load_raw,
-                         reading_order, tag_line)
+from clean_pages import (book_stats, chapter_starts, chars, classify_pages, is_blank, join_drop_cap,
+                         join_wrapped_headings, load_raw, reading_order, remove_furniture, tag_line)
 
 BODY = "It was a wonderful night, such a night as is only possible"
 STATS = {"size": 14.4}
+START = "*** START OF THE PROJECT GUTENBERG EBOOK A NOVEL ***"
+END = "*** END OF THE PROJECT GUTENBERG EBOOK A NOVEL ***"
 
 
 def line(text, x0=36.0, y0=50.0, size=14.4, bold=False, x1=559.3, y1=None):
     return {"text": text, "x0": x0, "y0": y0, "x1": x1, "y1": y0 + 14.0 if y1 is None else y1,
             "size": size, "bold": bold}
+
+
+def heading(text, **kw):
+    return line(text, bold=True, **kw)
 
 
 def tagged(tag, text, **kw):
@@ -24,53 +30,151 @@ def text_of(lines):
 
 
 def page(i, *lines):
-    return {"page_index": i, "has_images": False, "lines": list(lines)}
+    return {"page_index": i, "page_label": "", "has_images": False, "width": 595.3, "lines": list(lines)}
+
+
+def numbered(i, k, top=False):
+    """Two lines of text plus the printed number i + k, at the top or the bottom of the page."""
+    return page(i, line(f"{BODY} {i}", y0=100.0), line(f"Next line {i}", y0=120.0),
+                line(str(i + k), y0=50.0 if top else 800.0))
 
 
 def test_white_nights_layout():
     # bookmarks point at the blank page before each chapter; "Top" is the title page (notes 7-9)
-    data = {"toc": [[1, "Top", 1], [1, "First Night", 4]], "pages": [
+    data = {"toc": [[1, "Top", 1], [1, "First Night", 4], [1, "Second Night", 6]], "pages": [
         page(0, line("White Nights"), line("Fyodor Dostoyevsky")),
         page(1),
         page(2, line("First Night"), line("Second Night"), line("TABLE OF CONTENTS", bold=True)),
         page(3),
-        page(4, line(BODY), line("FIRST NIGHT", bold=True)),
+        page(4, line(BODY), heading("FIRST NIGHT")),
+        page(5, heading("SECOND NIGHT"), line(BODY)),
     ]}
-    assert chapter_starts(data) == [("First Night", 4)]
-    assert classify_pages(data) == ["front_matter", "blank", "toc", "blank", "body"]
+    assert chapter_starts(data, STATS) == [("First Night", 4), ("Second Night", 5)]
+    assert classify_pages(data, STATS) == ["front_matter", "blank", "toc", "blank", "body", "body"]
 
 
-def test_contents_box_inside_a_chapter_stays_body():
-    data = {"toc": [[1, "Introduction", 1]], "pages": [
-        page(0, line("Introduction"), line(BODY)),
-        page(1, line("Chapter Contents", bold=True), line(BODY)),
+def test_the_word_contents_does_not_make_a_contents_page():
+    data = {"toc": [[1, "Introduction", 2]], "pages": [
+        page(0, line("Contents", bold=True), line(BODY)),
+        page(1, heading("Introduction"), line(BODY)),
+        page(2, line("Chapter Contents", bold=True), line(BODY)),
     ]}
-    assert classify_pages(data) == ["body", "body"]
+    assert classify_pages(data, STATS) == ["front_matter", "body", "body"]
 
 
 def test_page_with_only_a_page_number_counts_as_blank():
     data = {"toc": [[1, "Chapter One", 3]], "pages": [
-        page(0, line("A Study Text"), line("Copyright 2020, all rights reserved")),
+        page(0, line("A Novel"), line("Copyright 2020, all rights reserved")),
         page(1, line("Preface"), line(BODY)),
         page(2, line("ii")),
-        page(3, line("Chapter One"), line(BODY)),
+        page(3, heading("Chapter One"), line(BODY)),
     ]}
-    assert chapter_starts(data) == [("Chapter One", 3)]
-    assert classify_pages(data) == ["front_matter", "front_matter", "blank", "body"]
+    assert chapter_starts(data, STATS) == [("Chapter One", 3)]
+    assert classify_pages(data, STATS) == ["front_matter", "front_matter", "blank", "body"]
 
 
 def test_title_only_and_short_text_pages_are_not_blank():
     data = {"toc": [[1, "Part One", 2], [1, "IV", 4]], "pages": [
-        page(0, line("A Study Text"), line("Copyright 2020, all rights reserved")),
-        page(1, line("PART ONE")),
+        page(0, line("A Novel"), line("Copyright 2020, all rights reserved")),
+        page(1, heading("PART ONE")),
         page(2, line(BODY)),
-        page(3, line("IV")),  # a chapter title that looks like a page number
+        page(3, heading("IV")),  # a chapter title that looks like a page number
         page(4, line(BODY)),
         page(5, line("Good-bye.")),
         page(6, line("12")),
     ]}
-    assert chapter_starts(data) == [("Part One", 1), ("IV", 3)]
-    assert classify_pages(data) == ["front_matter", "body", "body", "body", "body", "body", "blank"]
+    assert chapter_starts(data, STATS) == [("Part One", 1), ("IV", 3)]
+    assert classify_pages(data, STATS) == ["front_matter", "body", "body", "body", "body", "body", "blank"]
+
+
+def test_bookmark_matches_a_wrapped_heading():
+    title = "Chapter II. A  Title Too Long for One Line"
+    data = {"toc": [[1, title, 1]], "pages": [
+        page(0, heading("CHAPTER II. A TITLE TOO LONG", y0=100.0, y1=118.0),
+             heading("FOR ONE LINE", y0=118.0, y1=136.0), line(BODY, y0=170.0)),
+    ]}
+    assert chapter_starts(data, STATS) == [(title, 0)]
+
+
+def test_bookmark_on_a_body_line_is_no_chapter():
+    data = {"toc": [[1, "He sat down.", 1], [1, "Chapter One", 2]], "pages": [
+        page(0, line("He sat down."), line(BODY)),
+        page(1, heading("Chapter One"), line(BODY)),
+    ]}
+    assert chapter_starts(data, STATS) == [("Chapter One", 1)]
+
+
+def test_contents_page_found_by_structure_with_messy_whitespace():
+    # no "contents" word, and the book-title bookmark comes before the list
+    data = {"toc": [[1, "A Novel", 1], [1, "Chapter I. One", 3], [1, "Chapter II. Two", 4],
+                    [1, "Chapter III. A Title Too Long", 5]], "pages": [
+        page(0, heading("A NOVEL")),
+        page(1, line("  CHAPTER I.   ONE"), line("CHAPTER II. TWO .... 12"),
+             line("CHAPTER III. A TITLE"), line("TOO LONG  27")),  # wrapped entry
+        page(2, heading("CHAPTER I. ONE"), line(BODY)),
+        page(3, heading("CHAPTER II. TWO"), line(BODY)),
+        page(4, heading("CHAPTER III. A TITLE TOO LONG"), line(BODY)),
+    ]}
+    assert classify_pages(data, STATS) == ["front_matter", "toc", "body", "body", "body"]
+    assert [i for _, i in chapter_starts(data, STATS)] == [2, 3, 4]  # the book's title is no chapter
+
+
+def test_level_2_bookmark_is_not_a_chapter():
+    # bold centered sentences with their own bookmarks, under a heading and on a later page
+    data = {"toc": [[1, "Chapter One", 1], [2, "He sat down.", 1], [2, "She stood up.", 2]], "pages": [
+        page(0, heading("Chapter One", y0=50.0), heading("He sat down.", y0=120.0),
+             *[line(BODY, y0=150.0) for _ in range(6)]),
+        page(1, heading("She stood up."), line(BODY)),
+    ]}
+    assert chapter_starts(data, STATS) == [("Chapter One", 0)]
+
+
+def test_two_level_1_chapters_on_one_page_are_both_found():
+    data = {"toc": [[1, "Chapter One", 1], [1, "Chapter Two", 1]], "pages": [
+        page(0, heading("Chapter One", y0=50.0), *[line(BODY, y0=100.0) for _ in range(3)],
+             heading("Chapter Two", y0=300.0), *[line(BODY, y0=350.0) for _ in range(3)]),
+    ]}
+    assert chapter_starts(data, STATS) == [("Chapter One", 0), ("Chapter Two", 0)]
+
+
+def test_prose_page_with_two_title_lines_is_not_contents():
+    data = {"toc": [[1, "Chapter One", 1], [1, "Morning", 9], [1, "Evening", 9]], "pages": [
+        page(0, heading("Chapter One"), *[line(BODY) for _ in range(6)]),
+        page(1, line("Morning"), *[line(BODY) for _ in range(6)], line("Evening")),
+    ]}
+    assert classify_pages(data, STATS) == ["body", "body"]
+
+
+def test_gutenberg_markers_set_front_and_back_matter():
+    data = {"toc": [[1, "Chapter One", 3], [1, "The License", 6]], "pages": [
+        page(0, line("The Project Gutenberg eBook of A Novel"), line(BODY)),
+        page(1, line(START), line("A Novel")),
+        page(2, heading("Chapter One"), line(BODY)),
+        page(3, line(BODY)),
+        page(4, line(END), line(BODY)),
+        page(5, heading("The License"), line(BODY)),
+    ]}
+    assert chapter_starts(data, STATS) == [("Chapter One", 2)]
+    assert classify_pages(data, STATS) == ["front_matter", "front_matter", "body", "body", "back_matter", "back_matter"]
+
+
+def test_end_marker_below_the_last_lines_keeps_the_page_as_body():
+    data = {"toc": [[1, "Chapter One", 1]], "pages": [
+        page(0, heading("Chapter One"), line(BODY)),
+        page(1, line(BODY, y0=50.0), line(END, y0=100.0)),
+        page(2, line(BODY)),
+    ]}
+    assert classify_pages(data, STATS) == ["body", "body", "back_matter"]
+
+
+def test_gutenberg_markers_without_bookmarks():
+    data = {"toc": [], "pages": [
+        page(0, line(BODY)),
+        page(1, line(START), line(BODY)),
+        page(2, line(BODY)),
+        page(3, line(END)),
+    ]}
+    assert classify_pages(data, STATS) == ["front_matter", "body", "body", "back_matter"]
 
 
 def test_book_stats_finds_margin_indent_and_gap():
@@ -144,6 +248,103 @@ def test_join_drop_cap_without_cap_or_beside_lines():
 @pytest.mark.parametrize("lines", [IDX4, IDX15])
 def test_join_drop_cap_keeps_characters(lines):
     assert chars(text_of(join_drop_cap(lines))) == chars(text_of(lines))
+
+
+WRAPPED = [
+    tagged("heading", "CHAPTER II. A TITLE TOO LONG", x0=90.0, x1=505.0, y0=100.0, y1=118.0),
+    tagged("heading", "AND STILL TOO LONG", x0=150.0, x1=445.0, y0=118.0, y1=136.0),
+    tagged("heading", "FOR ONE LINE", x0=220.0, x1=375.0, y0=136.0, y1=154.0),
+    tagged("body", BODY, y0=170.0),
+]
+
+
+def test_wrapped_heading_becomes_one_line():
+    before = copy.deepcopy(WRAPPED)
+    result = join_wrapped_headings(WRAPPED)
+    assert WRAPPED == before  # input lines are not changed
+    assert [r["text"] for r in result] == ["CHAPTER II. A TITLE TOO LONG AND STILL TOO LONG FOR ONE LINE", BODY]
+    assert (result[0]["x0"], result[0]["x1"], result[0]["y1"]) == (90.0, 505.0, 154.0)
+    assert chars(text_of(result)) == chars(text_of(WRAPPED))
+
+
+def test_headings_far_apart_stay_separate():
+    lines = [tagged("heading", "PART ONE", y0=100.0, y1=118.0), tagged("heading", "CHAPTER I", y0=300.0, y1=318.0)]
+    assert join_wrapped_headings(lines) == lines
+
+
+@pytest.mark.parametrize("k", [0, 1])
+def test_page_numbers_move_to_printed_page(k):
+    pages = [numbered(i, k) for i in range(8)]
+    pages[2]["page_label"] = "iii"
+    data = remove_furniture({"pages": pages})
+    assert data["page_offset"] == k
+    assert [p["printed_page"] for p in data["pages"]] == [i + k for i in range(8)]
+    assert [p["page_label"] for p in data["pages"]] == ["", "", "iii", "", "", "", "", ""]  # raw labels stay
+    assert [text_of(p["removed"]) for p in data["pages"]] == [str(i + k) for i in range(8)]
+    assert all(len(p["lines"]) == 2 for p in data["pages"])
+
+
+@pytest.mark.parametrize("k", [0, 1])
+def test_number_that_does_not_fit_k_stays(k):
+    pages = [numbered(i, k) for i in range(8)]
+    pages[3]["lines"][2]["text"] = "1899"
+    data = remove_furniture({"pages": pages})
+    assert data["page_offset"] == k
+    assert data["pages"][3]["removed"] == []
+    assert data["pages"][3]["printed_page"] is None
+
+
+@pytest.mark.parametrize("k", [0, 1])
+def test_page_numbers_can_sit_at_top_or_bottom(k):
+    data = remove_furniture({"pages": [numbered(i, k, top=i % 4 != 0) for i in range(8)]})
+    assert [text_of(p["removed"]) for p in data["pages"]] == [str(i + k) for i in range(8)]
+
+
+def test_book_without_page_numbers_keeps_its_lines_and_labels():
+    pages = [page(i, line(f"{BODY} {i}", y0=100.0), line(f"Last line {i}", y0=800.0)) for i in range(8)]
+    pages[2]["page_label"] = "iii"
+    pages[5]["lines"].append(line("6", y0=900.0))  # a number on one page is no numbering
+    data = remove_furniture({"pages": pages})
+    assert data["page_offset"] is None
+    assert all(p["removed"] == [] and p["printed_page"] is None for p in data["pages"])
+    assert data["pages"][2]["page_label"] == "iii"
+
+
+def with_header(p, x0=36.0):
+    return {**p, "lines": [*p["lines"], line("A   Novel", x0=x0, y0=50.0)]}
+
+
+def test_repeated_header_goes_wherever_it_sits():
+    # mirrored margins, and the number shares the header's row
+    pages = [with_header(numbered(i, 1, top=True), x0=400.0 if i % 2 else 36.0) for i in range(8)]
+    pages[4]["lines"][-1]["text"] = "A Novel"  # whitespace differs between pages
+    data = remove_furniture({"pages": pages})
+    assert all(len(p["lines"]) == 2 for p in data["pages"])
+    assert [len(p["removed"]) for p in data["pages"]] == [2] * 8
+
+
+def test_line_repeated_on_a_few_pages_stays():
+    pages = [numbered(i, 1) for i in range(12)]
+    for p in pages[:2]:
+        p["lines"].append(line("“No.”", y0=50.0))
+    data = remove_furniture({"pages": pages})
+    assert all("“No.”" in text_of(p["lines"]) for p in data["pages"][:2])
+
+
+def test_page_with_only_a_header_and_number_is_blank():
+    pages = [with_header(numbered(i, 1)) for i in range(8)]
+    pages[3]["lines"] = pages[3]["lines"][2:]
+    assert not is_blank(pages[3])
+    assert is_blank(remove_furniture({"pages": pages})["pages"][3])
+
+
+def test_remove_furniture_keeps_every_character_and_its_input():
+    pages = [with_header(numbered(i, 1)) for i in range(8)]
+    before = copy.deepcopy(pages)
+    data = remove_furniture({"pages": pages})
+    assert pages == before
+    for p, raw in zip(data["pages"], before):
+        assert chars(text_of(p["lines"] + p["removed"])) == chars(text_of(raw["lines"]))
 
 
 def test_load_raw_rejects_old_schema(tmp_path):
