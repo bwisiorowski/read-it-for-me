@@ -4,12 +4,14 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+OUT_DIR = Path(__file__).resolve().parents[1] / "data" / "clean"
 SCHEMA_VERSION = 2  # raw JSON version this script reads
 PAGE_NUMBER = re.compile(r"\d+|[ivxlcdm]+", re.IGNORECASE)  # 12, xiv
 MIN_INDENT = 3.0  # an indent must be at least this far right of the margin
 INDENT_TOLERANCE = 2.0  # x distance that still counts as "at the indent"
 MIN_INDENT_SHARE = 0.05  # indent must appear on at least this share of lines
-CENTER_TOLERANCE = 3.0  # points a heading's center may be off the page center
+CENTER_TOLERANCE = 3.0  # points a heading's center may be off the text column's center
+HEADING_FACTOR = 1.1  # a bold line this many times the body size is a heading, wherever it sits
 DROPCAP_FACTOR = 3  # drop caps are 5x the body size here; the title page is only 2x
 DROPCAP_TEXT = re.compile(r"[“\"‘']?[^\W\d_]")  # one letter after an optional opening quote: I, “W
 MIN_TOC_ENTRIES = 2  # one title on a page is just a heading
@@ -20,6 +22,9 @@ ROW_TOLERANCE = 2.0  # y distance that still counts as the same row
 MIN_FURNITURE_PAGES = 3  # a header or page offset needs at least this many pages
 MIN_FURNITURE_SHARE = 0.25  # and this share of the book, which a repeated line of dialogue never reaches
 PARAGRAPH_GAP = 1.2  # a y0 gap over this many line gaps starts a paragraph; Sleeper's real ones are 1.21x
+EDGE_TOLERANCE = 2.0  # x distance that still counts as reaching the right edge
+MIN_FULL_SHARE = 0.5  # if fewer lines reach the right edge, go by punctuation instead
+SENTENCE_END = re.compile(r"[.?!…]\s*[”’\"')\]]*\s*$")  # went. “Who?” here. . . . ”
 
 
 def load_raw(path: Path) -> dict:
@@ -154,8 +159,11 @@ def book_stats(data: dict) -> dict:
     share = sum(abs(x - indent) <= INDENT_TOLERANCE for x in xs) / len(xs) if indent else 0.0
     if share < MIN_INDENT_SHARE:
         indent = None
+    right_edge = most_common(line["x1"] for page in by_page for line in page)
+    full = sum(line["x1"] >= right_edge - EDGE_TOLERANCE for page in by_page for line in page)
     return {"size": size, "lines": len(xs), "margin": margin, "indent": indent,
-            "indent_share": round(share, 2), "line_gap": most_common(gaps)}
+            "indent_share": round(share, 2), "line_gap": most_common(gaps),
+            "right_edge": right_edge, "full_share": round(full / len(xs), 2)}
 
 
 def chapter_starts(data: dict, stats: dict) -> list[tuple[str, int]]:
@@ -196,18 +204,20 @@ def classify_pages(data: dict, stats: dict) -> list[str]:
     return kinds
 
 
-def tag_line(line: dict, stats: dict, page_width: float) -> str:
-    """Tag a line as heading, dropcap or body."""
-    if line["bold"] and abs((line["x0"] + line["x1"]) / 2 - page_width / 2) <= CENTER_TOLERANCE:
-        return "heading"
+def tag_line(line: dict, stats: dict) -> str:
+    """Tag a line as dropcap, heading or body."""
     if line["size"] >= DROPCAP_FACTOR * stats["size"] and DROPCAP_TEXT.fullmatch("".join(line["text"].split())):
         return "dropcap"
+    column_center = (stats["margin"] + stats["right_edge"]) / 2
+    centered = abs((line["x0"] + line["x1"]) / 2 - column_center) <= CENTER_TOLERANCE
+    if line["bold"] and (line["size"] >= HEADING_FACTOR * stats["size"] or centered):
+        return "heading"
     return "body"
 
 
 def tag_page(page: dict, stats: dict) -> list[dict]:
     """Copies of the page's lines, each with a "tag" key."""
-    return [{**line, "tag": tag_line(line, stats, page["width"])} for line in page["lines"]]
+    return [{**line, "tag": tag_line(line, stats)} for line in page["lines"]]
 
 
 def join_drop_cap(lines: list[dict]) -> list[dict]:
@@ -247,7 +257,7 @@ def join_wrapped_headings(lines: list[dict]) -> list[dict]:
 
 
 def clean_page(page: dict, stats: dict) -> list[dict]:
-    """The cleaning steps so far for one body page: tags, reading order, headings and drop cap joined."""
+    """One page's lines after cleaning: tags, reading order, headings and drop cap joined."""
     return join_drop_cap(join_wrapped_headings(reading_order(tag_page(page, stats))))
 
 
@@ -266,13 +276,62 @@ def split_paragraphs(lines: list[dict], stats: dict) -> list[list[dict]]:
     return paragraphs
 
 
-def print_summary(data: dict, stats: dict, kinds: list[str]) -> None:
-    """Print the book stats, page kinds, chapters, tags and paragraphs, and check that cleaning keeps every character."""
+def join_lines(lines: list[dict]) -> str:
+    """One paragraph's text: lines joined with spaces, but with none after a "-" at a line end."""
+    text = ""
+    for line in lines:
+        part = line["text"].strip()
+        text += part if not text or text.endswith("-") else f" {part}"
+    return text
+
+
+def is_inline_heading(paragraph: list[dict], stats: dict) -> bool:
+    """True for a one-line paragraph in the body font, in capitals, without double quotes: MORNING, not “NASTENKA.”"""
+    text = paragraph[0]["text"]
+    return len(paragraph) == 1 and paragraph[0]["size"] == stats["size"] and text.isupper() and not set(text) & set("“”\"")
+
+
+def page_blocks(paragraphs: list[list[dict]], stats: dict) -> list[dict]:
+    """One {"type": "heading" or "paragraph", "text": ...} per paragraph."""
+    return [{"type": "heading" if p[0]["tag"] == "heading" or is_inline_heading(p, stats) else "paragraph",
+             "text": join_lines(p)} for p in paragraphs]
+
+
+def ends_mid_paragraph(line: dict, stats: dict) -> bool:
+    """True if a page's last line reaches the right edge or, in a book of uneven lines, has no end punctuation."""
+    if stats["full_share"] >= MIN_FULL_SHARE:
+        return line["x1"] >= stats["right_edge"] - EDGE_TOLERANCE
+    return SENTENCE_END.search(line["text"]) is None
+
+
+def clean_book(data: dict, stats: dict, kinds: list[str]) -> dict:
+    """The clean JSON: book info, and per page its kind, text blocks and removed lines."""
+    pages = []
+    last_line = None  # last line of the previous body page, None if that page ended on a heading
+    for p, kind in zip(data["pages"], kinds):
+        paragraphs = split_paragraphs(clean_page(p, stats), stats)
+        blocks = page_blocks(paragraphs, stats)
+        continues = False
+        if kind == "body" and blocks:
+            continues = blocks[0]["type"] == "paragraph" and last_line is not None and ends_mid_paragraph(last_line, stats)
+            last_line = paragraphs[-1][-1] if blocks[-1]["type"] == "paragraph" else None
+        pages.append({"page_index": p["page_index"], "printed_page": p["printed_page"], "kind": kind,
+                      "continues_previous": continues, "blocks": blocks,
+                      "removed": [line["text"] for line in p["removed"]]})
+    chapters = [{"title": title, "page_index": i} for title, i in chapter_starts(data, stats)]
+    return {"source": data["source"], "stats": stats, "chapters": chapters, "pages": pages}
+
+
+def print_summary(data: dict, stats: dict, kinds: list[str], clean: dict) -> None:
+    """Print the book stats, page kinds, chapters, tags and blocks, and check that cleaning keeps every character."""
     print(data["source"])
     indent = f"{stats['indent']} ({stats['indent_share']:.0%} of lines)" if stats["indent"] else "none"
     print(f"  {'body font:':13} size {stats['size']}, margin {stats['margin']}, indent {indent}, "
-          f"line gap {stats['line_gap']}, {stats['lines']} lines")
-    trimmed =[p for p in data["pages"] if p["removed"]]
+          f"line gap {stats['line_gap']}, right edge {stats['right_edge']} ({stats['full_share']:.0%} of lines), "
+          f"{stats['lines']} lines")
+    if stats["full_share"] < MIN_FULL_SHARE:
+        print("  WARNING: most lines stop short of the right edge, so continues_previous goes by punctuation")
+    trimmed = [p for p in data["pages"] if p["removed"]]
     print(f"  {'furniture:':13} k = {data['page_offset']}, {len(data['headers'])} headers, "
           f"{sum(len(p['removed']) for p in trimmed)} lines off {len(trimmed)} of {len(data['pages'])} pages")
     for kind in ("blank", "toc", "front_matter", "body", "back_matter"):
@@ -289,10 +348,12 @@ def print_summary(data: dict, stats: dict, kinds: list[str]) -> None:
     body = [p for p, kind in zip(data["pages"], kinds) if kind == "body"]
     tags = Counter(line["tag"] for p in body for line in tag_page(p, stats))
     print(f"  {'tags:':13} {dict(tags.most_common())} (body pages)")
-    paragraphs = sum(len(split_paragraphs(clean_page(p, stats), stats)) for p in body)
-    print(f"  {'paragraphs:':13} {paragraphs} (body pages)")
-    for p in body:
-        if chars("".join(line["text"] for line in clean_page(p, stats) + p["removed"])) != chars(p["text"]):
+    blocks = Counter(block["type"] for page in clean["pages"] if page["kind"] == "body" for block in page["blocks"])
+    print(f"  {'blocks:':13} {dict(blocks.most_common())} (body pages)")
+    continued = sum(page["continues_previous"] for page in clean["pages"])
+    print(f"  {'continues:':13} {continued} of {len(body)} body pages")
+    for p, page in zip(data["pages"], clean["pages"]):
+        if chars("".join(block["text"] for block in page["blocks"]) + "".join(page["removed"])) != chars(p["text"]):
             print(f"  WARNING: idx {p['page_index']}: cleaning changed the characters")
 
 
@@ -309,4 +370,10 @@ if __name__ == "__main__":
             stats = book_stats(data)
         except ValueError as e:  # also bad JSON or a non-text file passed by mistake
             sys.exit(f"{path}: {e}")
-        print_summary(data, stats, classify_pages(data, stats))
+        kinds = classify_pages(data, stats)
+        clean = clean_book(data, stats, kinds)
+        print_summary(data, stats, kinds, clean)
+        out_path = OUT_DIR / f"{path.stem}.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"  {'saved to:':13} {out_path}")

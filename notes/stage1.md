@@ -16,19 +16,47 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 | Line gap, paragraph gap | 21.6, 28.8 | 18.0, 21.7 |
 | Page kinds | 48 body, 7 blank, 1 toc, 1 front matter | 249 body, 11 back matter, 5 blank, 4 front matter, 2 toc |
 | Chapters | 4 | 24 |
-| Paragraphs on body pages | 411 | 1844 |
+| Blocks on body pages | 405 paragraphs, 6 headings | 1818 paragraphs, 26 headings |
+| Pages continuing the one before | 36 of 48 | 144 of 249 |
 | Printed page numbers | none | 270, `k = 0` |
 
-## Status
+## 1b done
 
-- **Built:** Extraction, book stats, page-number and header removal, page kinds, chapters, reading order, line tags, drop-cap join, wrapped-heading join and paragraphs.
-- **To do in 1b:** Inline headings, line joins, `continues_previous` and writing `data/clean/`. Until then, `removed`, `printed_page` and the paragraphs exist only while `clean_pages.py` runs.
+`clean_pages.py` turns `data/raw/<book>.json` into `data/clean/<book>.json`. Both test books give sensible headings and paragraphs. On every page, the blocks plus `removed` hold the same non-whitespace characters as the raw page.
+
+**What works:**
+
+- **Page kinds:** blank, toc, front_matter, body and back_matter, using the Gutenberg markers when a book has them (see 7, 8, 17, 18).
+- **Page numbers and headers:** They move to `removed`, and the number is kept as `printed_page` (see 10).
+- **Chapters:** Level-1 bookmarks that equal a heading (see 9, 16).
+- **Headings:** Bold lines at least 1.1× the body size or centered on the text column, wrapped ones joined, plus the all-caps inline headings (see 6, 14, 15).
+- **Paragraphs:** A bigger gap or a change of tag or font size starts one, and drop caps and line ends are joined (see 1, 2, 4, 11).
+- **`continues_previous`:** Goes by the right edge, with punctuation as a fallback (see 3).
+- **Output:** Per page: `page_index`, `printed_page`, `kind`, `continues_previous`, `blocks` and `removed`. At book level: `source`, `stats`, `chapters` and `pages`.
+
+**Known limits:**
+
+- **Scans:** Out of scope. A PDF with no text stops at `book_stats`, and OCR'd text has no reliable font data.
+- **Chapter-title headers:** They repeat on too few pages to count as headers, so they stay in the text (see 10).
+- **Footnotes:** There's no rule for them, so a footnote stays in the page's text and can cut a paragraph that goes on to the next page. Neither test book has any.
+- **Italics:** Each line keeps one font, so italic words aren't marked. The words themselves stay.
+- **Two columns:** `reading_order` reads straight across them (see 5).
+- **Books without bookmarks:** No chapters and no contents page. That's for Stage 8 (see 17).
+- **Sentences as headings:** Sleeper's two bookmarked sentences end up as `heading` blocks (see 16).
+- **Letters:** The paragraphs inside the idx 34 letter stay together (see 2).
+- **Closed-up dashes:** A line ending in a dash stuck to its word gets a space after it, as in `word— next`. That's 32 places in Sleeper. The characters don't change.
+
+**For Stage 3:**
+
+- **Page joins:** Join a `continues_previous` page with a space, but with none after a `-` (Sleeper's `fly-` + `catcher`, idx 157 → 158).
+- **Heading blocks:** Keep their text in the chunks, because of the two sentences above.
+- **`page_label`:** It stays in raw only. Neither test book has labels, and citations use `printed_page`, or idx + 1 when that's None.
 
 ## How to read the notes
 
 - **Where:** `idx` = `page_index` (0-based), `p` = page number in a PDF viewer (idx + 1).
 - **Snippet:** JSON strings copied from the raw file. `\n` is a line break in the text.
-- **Fix:** "Done" means the code does this now. "To do" means it's still open in 1b. "Stage N" means it belongs to that later stage.
+- **Fix:** "Done" means the code does this now. "Stage N" means it belongs to that later stage.
 
 ## 1. Line breaks inside paragraphs
 
@@ -36,8 +64,8 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **Where:** idx 5 / p 6, idx 20 / p 21. Sleeper's split lines: idx 58 / p 59
 - **Snippet:** `“How are you? I am being redecorated to-morrow;” or, “I was almost burnt down\nand had such a fright,” and so on.` Sleeper's split lines, all with the same `y0`: `"Sleeper "`, `"wakes,” "`, `"used "`
 - **How often:** Every text page. Sleeper has 58 same-row pairs on body pages.
-- **Fix:** To do: join lines inside a paragraph with a space, using the breaks from 2. Merge same-row pieces first, because they already end in a space.
-- **Risk:** Joining a heading or the contents page would glue them into prose.
+- **Fix:** Done: `join_lines` strips each line and joins a paragraph's lines with a space, so same-row pieces don't get a double space.
+- **Risk:** A line ending in a dash stuck to its word gets a space after it (`word— next`), though spaced dashes like White Nights' `no one —` need that space.
 
 ## 2. Paragraph breaks look like line breaks
 
@@ -58,9 +86,13 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **What:** Most body pages end mid-sentence, and the rest is at the top of the next page.
 - **Where:** idx 5 / p 6 → idx 6 / p 7, idx 29 / p 30 → idx 30 / p 31
 - **Snippet:** `was making\n` + `his way to the bosom of his family`, and `I said good-afternoon,\n` + `too.\n`
-- **How often:** 34 of 48 body pages. Sleeper: 137 of 249.
-- **Fix:** To do: set `continues_previous` when a page's first body line starts at the margin, not the indent. Text stays per page, so chunking (Stage 3) can join across pages and cite both.
-- **Risk:** Joining pages in 1b would break per-page citations.
+- **How often:** 36 of 48 body pages continue a paragraph. Sleeper: 144 of 249.
+- **Fix:** Done: `continues_previous` is true when the previous body page's last line reaches the right edge, within 2.0 of the most common `x1`. If fewer than half of a book's lines reach the edge, `ends_mid_paragraph` goes by end punctuation instead. A page that starts with a heading never continues. Text stays per page, so chunking (Stage 3) can join across pages and cite both.
+- **Risk:**
+  - **Evidence:** The right edge agrees with "the next page starts at the margin" on every join in both books (44 and 225).
+  - **Punctuation:** It's only a fallback. It's wrong on 12 of Sleeper's joins: 8 pages end a sentence but not the paragraph, and 4 end a paragraph with no end punctuation, like `heard—”`. Only unit tests cover it, because both books use the right edge.
+  - **Full last lines:** A paragraph whose last line happens to fill the line would look like it continues. Neither book has one at the end of a page.
+  - **Joining in 1b:** It would break per-page citations.
 
 ## 4. Drop caps split from their word
 
@@ -89,8 +121,8 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **Where:** idx 26 / p 27, idx 53 / p 54. Look-alikes: idx 54 / p 55, Sleeper idx 211 / p 212
 - **Snippet:** `“And so let us begin my history!”\nNASTENKA’S HISTORY\n“Half my story you know already`, `vanished from my sight.\nMORNING\nMy night ended with the morning.`, look-alikes `“Forgive me, remember and love your\n“NASTENKA.”\n` and `PROPRAIET’R. WE ASSURE THE PROPRAIET’R.”`
 - **How often:** A few times (2, plus 2 look-alikes).
-- **Fix:** To do: mark a one-line paragraph in the body font, all caps and without quotes as an inline heading. `“NASTENKA.”` fails on the font and the quotes, and the Sleeper line isn't a paragraph of its own.
-- **Risk:** Treating every all-caps line as a heading turns the signature into a section title. These headings are not in the bookmark TOC, so Stage 8 can't confirm them there.
+- **Fix:** Done: `is_inline_heading` makes a one-line paragraph in the body font, in capitals and without double quotes a `heading` block. `“NASTENKA.”` fails on the font and the quotes, and the Sleeper line fails on the quotes and isn't a paragraph of its own.
+- **Risk:** A one-line all-caps paragraph that isn't a heading, like a sign, would become one. Neither book has one. These headings are not in the bookmark TOC, so Stage 8 can't confirm them there.
 
 ## 7. Blank pages
 
@@ -139,7 +171,7 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **Where:** idx 15 / p 16, idx 20 / p 21, idx 40 / p 41, idx 51 / p 52. Sleeper: idx 33 / p 34, idx 39 / p 40
 - **Snippet:** `to-\nmorrow.`, `open-\neyed`, `far-\naway`, Sleeper `flaxen-\nbearded`
 - **How often:** 5. Sleeper: 36 on body pages, 2 of them the last line of a page.
-- **Fix:** To do: join `-\n` without a space and keep the hyphen.
+- **Fix:** Done: `join_lines` joins `-\n` without a space and keeps the hyphen.
 - **Risk:** In a book with real hyphenation this gives "litera-ture". Looking for the joined word elsewhere in the book doesn't settle it, because Sleeper writes some compounds both ways (`wind-vane`, `windvane`).
   Stage 7: A query for "tomorrow" won't match "to-morrow" in BM25. Fold hyphens in `normalize_for_search()`. Same for "to-day" and "any one".
 
@@ -181,7 +213,7 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
    92.0  168.7  Tahoma 15.0        One afternoon, at low water, Mr. Isbister, a young arti
   ```
 - **How often:** Every page.
-- **Fix:** Done: `book_stats` works out the values per book from all body-font lines: body size = most common size, margin = most common x, indent = most common x clearly right of the margin (on at least 5% of lines), line gap = most common y gap. Lines in other sizes, like the letters, don't disturb it.
+- **Fix:** Done: `book_stats` works out the values per book from all body-font lines: body size = most common size, margin = most common x, indent = most common x clearly right of the margin (on at least 5% of lines), line gap = most common y gap, right edge = most common `x1`. Lines in other sizes, like the letters, don't disturb it. `tag_line` then calls a line a heading if it's bold and either at least 1.1× the body size or centered on the column from the margin to the right edge.
 - **Risk:**
   - **Other PDFs:** Other books may use spacing instead of an indent, and margins and font sizes differ, so nothing is hardcoded.
   - **Per page:** Stats must stay per book. On a dialogue-heavy page most lines can be paragraph starts, so that page's most common x could be the indent.
@@ -203,7 +235,7 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **Snippet:** `[2, "He was startled by a cough close at hand.", 99]`, `But Warming was wrong in that. An\nawakening came.\n`
 - **How often:** 4 of 28. In White Nights only "Top".
 - **Fix:** Done: `chapter_starts` keeps level-1 bookmarks that equal a heading, ignoring case and whitespace, after the contents and inside the Gutenberg markers. The report lists the rest as `unmatched`. Two chapters on one page both count.
-- **Risk:** To do: The two sentences are real text, but their lines still get the `heading` tag, so the paragraph step would treat them as headings. `tag_line` only finds bold, centered lines, so a book with other headings loses those chapters, and they show as `unmatched`.
+- **Risk:** The two sentences are real text, but they're bold and big, so they end up as `heading` blocks. Their text is kept. `tag_line` needs bold, so a book with plain headings loses those chapters, and they show as `unmatched`.
 
 ## 17. Contents pages
 
@@ -229,7 +261,7 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **One font per line:** `size` is the largest span size, and `font` and `bold` come from the span with the most characters. Italic words inside a line are lost (about 14 lines in White Nights). Store spans if a book needs them.
 - **Rounding:** Coordinates are rounded to 1 decimal.
 - **Extraction check:** `extract_pages.py` warns if a page's `text` and `lines` don't hold the same non-whitespace characters. Every page of both books matches.
-- **Cleaning check:** `clean_pages.py` warns if cleaning changes a body page's non-whitespace characters, counting the lines in `removed`. Every body page of both books matches.
+- **Cleaning check:** `clean_pages.py` warns if a page's blocks plus `removed` don't hold the same non-whitespace characters as the raw page. Every page of both books matches.
 - **Letters:** They get no rule of their own. Letter lines go through the same paragraph rule as everything else (see 2). The letter font only matters for keeping `“NASTENKA.”` from becoming a heading, and the body-font check in the inline-heading rule does that.
 - **1b scope:**
   - **Rules:** Headings, paragraphs (line gap, tag or font size) and the drop-cap join.

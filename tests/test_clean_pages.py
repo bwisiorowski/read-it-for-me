@@ -3,11 +3,13 @@ import json
 
 import pytest
 
-from clean_pages import (book_stats, chapter_starts, chars, classify_pages, is_blank, join_drop_cap,
-                         join_wrapped_headings, load_raw, reading_order, remove_furniture, split_paragraphs, tag_line)
+from clean_pages import (book_stats, chapter_starts, chars, classify_pages, clean_book, ends_mid_paragraph, is_blank,
+                         join_drop_cap, join_lines, join_wrapped_headings, load_raw, page_blocks, reading_order,
+                         remove_furniture, split_paragraphs, tag_line)
 
 BODY = "It was a wonderful night, such a night as is only possible"
-STATS = {"size": 14.4, "line_gap": 21.6}
+STATS = {"size": 14.4, "line_gap": 21.6, "margin": 36.0, "right_edge": 559.3, "full_share": 0.76}
+COLUMN = {"size": 10.0, "margin": 100.0, "right_edge": 450.0}  # the text column's center, 275, isn't the page's
 START = "*** START OF THE PROJECT GUTENBERG EBOOK A NOVEL ***"
 END = "*** END OF THE PROJECT GUTENBERG EBOOK A NOVEL ***"
 
@@ -30,7 +32,7 @@ def text_of(lines):
 
 
 def page(i, *lines):
-    return {"page_index": i, "page_label": "", "has_images": False, "width": 595.3, "lines": list(lines)}
+    return {"page_index": i, "page_label": "", "has_images": False, "lines": list(lines)}
 
 
 def numbered(i, k, top=False):
@@ -187,6 +189,12 @@ def test_book_stats_finds_margin_indent_and_gap():
     assert (stats["size"], stats["margin"], stats["indent"], stats["line_gap"]) == (14.4, 36.0, 64.8, 21.6)
 
 
+def test_book_stats_finds_right_edge_and_share_of_full_lines():
+    x1s = [558.9, 558.9, 559.2, 557.0, 300.0]
+    stats = book_stats({"pages": [page(0, *[line(BODY, y0=40.0 + 21.6 * i, x1=x) for i, x in enumerate(x1s)])]})
+    assert (stats["right_edge"], stats["full_share"]) == (558.9, 0.8)
+
+
 def test_reading_order_puts_heading_and_drop_cap_first():
     # idx 4 as extracted: drop cap, body, heading last (note 14)
     lines = [line("I", y0=89.6, size=72.0), line("t was a wonderful night", x0=65.5, y0=91.4),
@@ -201,9 +209,16 @@ def test_reading_order_puts_heading_and_drop_cap_first():
     (line("“W", size=72.0), STATS, "dropcap"),
     (line("White Nights", size=28.8), STATS, "body"),  # title page: 2x body size, not a drop cap
     (line("“NASTENKA.”", size=10.8), STATS, "body"),  # letters have no rule of their own
+    (line("CHAPTER ONE", x0=36.0, x1=200.0, size=24.0, bold=True), STATS, "heading"),  # bigger, left-aligned
+    (line("Just over", x0=36.0, x1=150.0, size=15.9, bold=True), STATS, "heading"),  # 1.1x body is 15.84
+    (line("Just under", x0=36.0, x1=150.0, size=15.8, bold=True), STATS, "body"),
+    (line("Not bold", x0=36.0, x1=200.0, size=24.0), STATS, "body"),
+    (line("On the column", x0=200.0, x1=350.0, size=10.0, bold=True), COLUMN, "heading"),
+    (line("On the page center", x0=220.0, x1=375.0, size=10.0, bold=True), COLUMN, "body"),
+    (line("I", size=72.0, bold=True), STATS, "dropcap"),  # a bold drop cap is not a heading
 ])
 def test_tag_line(ln, stats, expected):
-    assert tag_line(ln, stats, 595.3) == expected
+    assert tag_line(ln, stats) == expected
 
 
 # drop cap pages as extracted (numbers from the raw JSON, idx 4 and idx 15)
@@ -339,6 +354,100 @@ def test_split_paragraphs_idx34_story_resumes_after_a_letter():
     result = split_paragraphs(IDX34, STATS)
     assert sizes(result) == [1, 2]
     assert result[1][0]["text"].startswith("“Yes, yes")
+
+
+@pytest.mark.parametrize("texts, joined", [
+    (["was a", "night"], "was a night"),
+    (["Sleeper ", "wakes,” ", "used"], "Sleeper wakes,” used"),  # same-row pieces already end in a space
+    (["dear to-", "morrow."], "dear to-morrow."),
+    (["no one —", "absolutely"], "no one — absolutely"),  # only a hyphen joins with no space
+])
+def test_join_lines(texts, joined):
+    assert join_lines([tagged("body", text) for text in texts]) == joined
+
+
+@pytest.mark.parametrize("paragraph, expected", [
+    ([tagged("body", "NASTENKA’S HISTORY")], "heading"),  # idx 26
+    ([tagged("body", "MORNING")], "heading"),  # idx 53
+    ([tagged("heading", "CHAPTER I. INSOMNIA")], "heading"),
+    ([tagged("body", "“NASTENKA.”", size=10.8)], "paragraph"),  # a small font and quotes
+    ([tagged("body", "“NASTENKA.”")], "paragraph"),
+    ([tagged("body", "NASTENKA", size=10.8)], "paragraph"),
+    ([tagged("body", "WE ASSURE"), tagged("body", "THE PROPRIETOR")], "paragraph"),  # not one line
+    ([tagged("body", "Good-bye.")], "paragraph"),
+])
+def test_page_blocks_types(paragraph, expected):
+    assert page_blocks([paragraph], STATS) == [{"type": expected, "text": join_lines(paragraph)}]
+
+
+@pytest.mark.parametrize("x1, text, share, expected", [
+    (558.9, "of the wind blowing up past him. It occurred", 0.76, True),
+    (557.4, "just inside the tolerance", 0.76, True),
+    (559.3, "a sentence can end at the edge.", 0.76, True),  # 12 of Sleeper's page joins need the edge, not punctuation
+    (422.1, "the hair will go on growing—”", 0.76, False),
+    (287.9, "Those days for not altogether", 0.76, False),
+    (300.0, "and then he went", 0.4, True),  # punctuation, in a book whose lines mostly stop short
+    (559.3, "and then he went.", 0.4, False),
+    (300.0, "“Who are you?”", 0.4, False),
+    (300.0, "particularly happy here. . . . ”", 0.4, False),
+])
+def test_ends_mid_paragraph(x1, text, share, expected):
+    assert ends_mid_paragraph(line(text, x1=x1), {**STATS, "full_share": share}) == expected
+
+
+def short(text, y0=100.0):
+    return line(text, y0=y0, x1=300.0)
+
+
+def clean(*pages, toc=()):
+    data = remove_furniture({"source": "a_novel.pdf", "toc": list(toc), "pages": list(pages)})
+    return clean_book(data, STATS, classify_pages(data, STATS))
+
+
+def test_clean_book_writes_book_and_page_fields():
+    pages = [page(i, *lines, line(str(i + 1), y0=800.0)) for i, lines in enumerate([
+        [short("A Novel")],
+        [heading("Chapter One", y0=50.0), line("It was a long night and", y0=100.0), line("dear to-", y0=121.6)],
+        [short("morrow it ended.")],
+        [],
+        [heading("Chapter Two", y0=50.0), line("A line that reaches the edge.", y0=100.0)],
+        [heading("Chapter Three", y0=50.0), short("A new chapter, not a continuation.")],
+    ])]
+    book = clean(*pages, toc=[[1, "Chapter One", 2], [1, "Chapter Two", 5], [1, "Chapter Three", 6]])
+    assert (book["source"], book["stats"]) == ("a_novel.pdf", STATS)
+    assert book["chapters"][0] == {"title": "Chapter One", "page_index": 1}
+    assert book["pages"][1] == {
+        "page_index": 1, "printed_page": 2, "kind": "body", "continues_previous": False,
+        "blocks": [{"type": "heading", "text": "Chapter One"},
+                   {"type": "paragraph", "text": "It was a long night and dear to-"}],
+        "removed": ["2"],
+    }
+    assert [p["kind"] for p in book["pages"]] == ["front_matter", "body", "body", "blank", "body", "body"]
+    assert [p["continues_previous"] for p in book["pages"]] == [False, False, True, False, False, False]
+    assert book["pages"][3]["blocks"] == []
+    assert json.loads(json.dumps(book, ensure_ascii=False)) == book
+
+
+def test_continues_previous_looks_past_blank_and_image_pages():
+    book = clean(page(0, heading("Chapter One", y0=50.0), line(BODY, y0=100.0)),
+                 page(1),
+                 {**page(2), "has_images": True},
+                 page(3, short("the rest of the sentence.")),
+                 toc=[[1, "Chapter One", 1]])
+    assert [p["kind"] for p in book["pages"]] == ["body", "blank", "body", "body"]
+    assert [p["continues_previous"] for p in book["pages"]] == [False, False, False, True]
+
+
+def test_clean_book_keeps_every_character_on_every_page():
+    pages = [page(0, short("A Novel"), line("1", y0=800.0)),
+             page(1, line("I", y0=89.6, y1=159.7, x1=64.1, size=72.0), line("t was to-", x0=65.5, y0=91.4),
+                  line("morrow.", y0=113.0), line("2", y0=800.0)),
+             page(2, short("ii"), line("3", y0=800.0)),
+             page(3, short("the end."), line("4", y0=800.0))]
+    book = clean(*pages)
+    for raw, cleaned in zip(pages, book["pages"]):
+        text = "".join(block["text"] for block in cleaned["blocks"]) + "".join(cleaned["removed"])
+        assert chars(text) == chars(text_of(raw["lines"]))
 
 
 @pytest.mark.parametrize("k", [0, 1])
