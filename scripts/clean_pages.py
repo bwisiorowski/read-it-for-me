@@ -19,6 +19,7 @@ NUMBER_LINE = re.compile(r"\W*(\d+)\W*")  # 12, - 12 -, [12]
 ROW_TOLERANCE = 2.0  # y distance that still counts as the same row
 MIN_FURNITURE_PAGES = 3  # a header or page offset needs at least this many pages
 MIN_FURNITURE_SHARE = 0.25  # and this share of the book, which a repeated line of dialogue never reaches
+PARAGRAPH_GAP = 1.2  # a y0 gap over this many line gaps starts a paragraph; Sleeper's real ones are 1.21x
 
 
 def load_raw(path: Path) -> dict:
@@ -210,7 +211,7 @@ def tag_page(page: dict, stats: dict) -> list[dict]:
 
 
 def join_drop_cap(lines: list[dict]) -> list[dict]:
-    """Join the drop cap to the first line beside it; lines beside it get their own "margin".
+    """Join the drop cap to the first line beside it.
 
     Expects one page's tagged lines in reading order. Returns new dicts and leaves the input unchanged.
     """
@@ -221,10 +222,7 @@ def join_drop_cap(lines: list[dict]) -> list[dict]:
     beside = [i for i, line in enumerate(lines) if cap["y0"] <= line["y0"] <= cap["y1"] and line["x0"] >= cap["x1"]]
     if not beside:  # broken PDF: nothing to join to, so keep the cap as an ordinary line
         return [{**line, "tag": "body"} if line is cap else line for line in lines]
-    margin = lines[beside[0]]["x0"]  # read before the first line's x0 moves to the cap
     result = [dict(line) for line in lines]
-    for i in beside:
-        result[i]["margin"] = margin  # beside the cap the indent is measured from here (idx 15)
     first = result[beside[0]]
     first["text"] = cap["text"] + first["text"]
     first["x0"] = cap["x0"]
@@ -253,15 +251,27 @@ def clean_page(page: dict, stats: dict) -> list[dict]:
     return join_drop_cap(join_wrapped_headings(reading_order(tag_page(page, stats))))
 
 
+def split_paragraphs(lines: list[dict], stats: dict) -> list[list[dict]]:
+    """Group one page's cleaned lines, in reading order: a bigger gap or a change of tag starts a paragraph."""
+    # shortcut: the story line right after a letter stays in the letter's paragraph (note 2), also break on a size change if that matters
+    limit = PARAGRAPH_GAP * stats["line_gap"]
+    paragraphs = []
+    for line in lines:
+        prev = paragraphs[-1][-1] if paragraphs else None
+        if prev and prev["tag"] == line["tag"] and round(line["y0"] - prev["y0"], 1) <= limit:
+            paragraphs[-1].append(line)
+        else:
+            paragraphs.append([line])
+    return paragraphs
+
+
 def print_summary(data: dict, stats: dict, kinds: list[str]) -> None:
-    """Print the book stats, page kinds, chapters and tags, and check that cleaning keeps every character."""
+    """Print the book stats, page kinds, chapters, tags and paragraphs, and check that cleaning keeps every character."""
     print(data["source"])
     indent = f"{stats['indent']} ({stats['indent_share']:.0%} of lines)" if stats["indent"] else "none"
     print(f"  {'body font:':13} size {stats['size']}, margin {stats['margin']}, indent {indent}, "
           f"line gap {stats['line_gap']}, {stats['lines']} lines")
-    if not stats["indent"]:
-        print("  WARNING: no paragraph indent found, paragraphs will need the line-gap rule")
-    trimmed = [p for p in data["pages"] if p["removed"]]
+    trimmed =[p for p in data["pages"] if p["removed"]]
     print(f"  {'furniture:':13} k = {data['page_offset']}, {len(data['headers'])} headers, "
           f"{sum(len(p['removed']) for p in trimmed)} lines off {len(trimmed)} of {len(data['pages'])} pages")
     for kind in ("blank", "toc", "front_matter", "body", "back_matter"):
@@ -278,6 +288,8 @@ def print_summary(data: dict, stats: dict, kinds: list[str]) -> None:
     body = [p for p, kind in zip(data["pages"], kinds) if kind == "body"]
     tags = Counter(line["tag"] for p in body for line in tag_page(p, stats))
     print(f"  {'tags:':13} {dict(tags.most_common())} (body pages)")
+    paragraphs = sum(len(split_paragraphs(clean_page(p, stats), stats)) for p in body)
+    print(f"  {'paragraphs:':13} {paragraphs} (body pages)")
     for p in body:
         if chars("".join(line["text"] for line in clean_page(p, stats) + p["removed"])) != chars(p["text"]):
             print(f"  WARNING: idx {p['page_index']}: cleaning changed the characters")

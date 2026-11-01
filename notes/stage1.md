@@ -16,12 +16,13 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 | Line gap, paragraph gap | 21.6, 28.8 | 18.0, 21.7 |
 | Page kinds | 48 body, 7 blank, 1 toc, 1 front matter | 249 body, 11 back matter, 5 blank, 4 front matter, 2 toc |
 | Chapters | 4 | 24 |
+| Paragraphs on body pages | 409 | 1844 |
 | Printed page numbers | none | 270, `k = 0` |
 
 ## Status
 
-- **Built:** Extraction, book stats, page-number and header removal, page kinds, chapters, reading order, line tags, drop-cap join and wrapped-heading join.
-- **To do in 1b:** Paragraphs, inline headings, line joins, `continues_previous` and writing `data/clean/`. Until then, `removed` and `printed_page` exist only while `clean_pages.py` runs.
+- **Built:** Extraction, book stats, page-number and header removal, page kinds, chapters, reading order, line tags, drop-cap join, wrapped-heading join and paragraphs.
+- **To do in 1b:** Inline headings, line joins, `continues_previous` and writing `data/clean/`. Until then, `removed`, `printed_page` and the paragraphs exist only while `clean_pages.py` runs.
 
 ## How to read the notes
 
@@ -43,9 +44,14 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **What:** There's no blank line between paragraphs, so a paragraph end is the same `\n` as a wrapped line. Only the layout shows the break: a new paragraph starts at the indent and leaves a bigger gap.
 - **Where:** idx 16 / p 17
 - **Snippet:** `“Why, do you never talk to any one?”\n“Strictly speaking, with no one.”\n“Who are you then? Explain yourself! Stay, I guess: most likely, like me you\nhave a grandmother.`
-- **How often:** Every text page, mostly in dialogue. White Nights has both signals on 355 breaks, only the gap on 2 and only the indent on 2. Sleeper has both on all 1568.
-- **Fix:** To do: start a paragraph at a line at the indent with a bigger gap. Use the gap alone if `book_stats` finds no indent.
-- **Risk:** Wrong guesses merge two speakers into one paragraph or split one paragraph in two. No text is lost, but chunk boundaries move. Sleeper's paragraph gap is only 1.2× its line gap (White Nights: 1.33×), so a gap limit has little room.
+- **How often:** Every text page, mostly in dialogue. The gap and the indent agree on 355 breaks in White Nights and 1568 in Sleeper.
+- **Fix:** Done: `split_paragraphs` starts a paragraph when the `y0` to `y0` gap is more than 1.2× the line gap, or when the tag changes. It doesn't use the indent, so a book without one works the same way.
+- **Risk:**
+  - **Disagreements:** In White Nights the two rules disagree on 3 breaks, all at a letter. The gap is right on idx 34 and idx 54 (+27.2), where a letter starts with no indent. It's wrong on idx 54 (+24.7), where the story resumes at the indent after `“NASTENKA.”` but the gap is under the 25.92 limit. A test pins this miss. In Sleeper the gap finds 3 more breaks than the indent, and all 3 are right.
+  - **Missed by both:** On idx 34 the story resumes after the letter at the margin, after +24.6. The paragraphs inside that letter (+21.6) stay together too.
+  - **Size change:** Also breaking when the font size changes would fix both places where the story resumes (+24.7 and +24.6), but not the paragraphs inside the letter.
+  - **Tight limit:** Sleeper's paragraph gap is only 1.2× its line gap (21.7 against a limit of 21.6; White Nights: 1.33×).
+  - **Wrong guesses:** They merge two speakers into one paragraph or split one paragraph in two. No text is lost, but chunk boundaries move.
 
 ## 3. Text continues across pages
 
@@ -66,8 +72,7 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **Risk:**
   - **Title page:** "White Nights" and "Fyodor Dostoyevsky" are 28.8, exactly 2× the body size, so 2× isn't a safe limit.
   - **Beside:** A line is beside the cap when its `y0` is within the cap's `y0`–`y1` **and** its `x0` ≥ the cap's `x1`. On idx 4 the margin line at y 156.2 is inside the y range (up to 159.7) but left of `x1` (64.1), so it isn't beside.
-  - **Local margin:** The book's margin and indent don't work beside a cap, so those lines get their own `margin`, the `x0` of the first beside line. The indent there is that margin + 28.8.
-  - **idx 15:** A line beside the cap can start a paragraph. `“I’ve been here…` starts at 166.3 = 137.5 + 28.8, after a +28.8 gap.
+  - **idx 15:** A line beside the cap can start a paragraph. `“I’ve been here…` follows a +28.8 gap, so the gap rule finds it without measuring an indent beside the cap.
 
 ## 5. Chapter headings at the end of the page
 
@@ -227,7 +232,7 @@ Extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, `page.get_text()` plus l
 - **Cleaning check:** `clean_pages.py` warns if cleaning changes a body page's non-whitespace characters, counting the lines in `removed`. Every body page of both books matches.
 - **Letters:** They get no rule of their own. Letter lines are treated as ordinary paragraphs (the line-gap rule). The letter font only matters for keeping `“NASTENKA.”` from becoming a heading, and the body-font check in the inline-heading rule does that.
 - **1b scope:**
-  - **Rules:** Headings, paragraphs (falling back to the line-gap rule when a book has no indent) and the drop-cap join.
+  - **Rules:** Headings, paragraphs by the line-gap rule and the drop-cap join.
   - **Done when:** White Nights and When the Sleeper Wakes both give sensible paragraphs and headings, and the character check passes.
   - **After that:** Move on to Stage 2. Come back only if the Stage 6 eval shows chunk quality is the problem.
 - **Scans:** The 1899 scan (`when_the_sleeper_wakes_scan.pdf`) is deferred; scans are out of scope for 1b.

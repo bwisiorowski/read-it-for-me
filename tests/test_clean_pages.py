@@ -4,10 +4,10 @@ import json
 import pytest
 
 from clean_pages import (book_stats, chapter_starts, chars, classify_pages, is_blank, join_drop_cap,
-                         join_wrapped_headings, load_raw, reading_order, remove_furniture, tag_line)
+                         join_wrapped_headings, load_raw, reading_order, remove_furniture, split_paragraphs, tag_line)
 
 BODY = "It was a wonderful night, such a night as is only possible"
-STATS = {"size": 14.4}
+STATS = {"size": 14.4, "line_gap": 21.6}
 START = "*** START OF THE PROJECT GUTENBERG EBOOK A NOVEL ***"
 END = "*** END OF THE PROJECT GUTENBERG EBOOK A NOVEL ***"
 
@@ -229,13 +229,12 @@ def test_join_drop_cap_idx4():
     assert len(result) == 4
     assert result[0]["text"] == "It was a wonderful night, such a night"
     assert result[0]["x0"] == 36.0
-    assert [r.get("margin") for r in result] == [65.5, 65.5, 65.5, None]
 
 
-def test_join_drop_cap_idx15_gives_local_margin():
+def test_join_drop_cap_idx15():
     result = join_drop_cap(IDX15)
     assert result[0]["text"] == "“Well, so you have survived!” she said"
-    assert [r["margin"] for r in result] == [137.5, 137.5, 137.5]
+    assert len(result) == 3
 
 
 def test_join_drop_cap_without_cap_or_beside_lines():
@@ -270,6 +269,63 @@ def test_wrapped_heading_becomes_one_line():
 def test_headings_far_apart_stay_separate():
     lines = [tagged("heading", "PART ONE", y0=100.0, y1=118.0), tagged("heading", "CHAPTER I", y0=300.0, y1=318.0)]
     assert join_wrapped_headings(lines) == lines
+
+
+def sizes(paragraphs):
+    return [len(paragraph) for paragraph in paragraphs]
+
+
+@pytest.mark.parametrize("line_gap, gap, parts", [
+    (21.6, 21.7, 1),  # White Nights
+    (21.6, 28.8, 2),
+    (18.0, 18.0, 1),  # Sleeper, whose paragraph gap only just clears the limit
+    (18.0, 21.7, 2),
+    (20.0, 24.0, 1),  # exactly 1.2x is not greater
+])
+def test_split_paragraphs_by_gap(line_gap, gap, parts):
+    lines = [tagged("body", "One", y0=100.0), tagged("body", "Two", y0=100.0 + gap)]
+    assert len(split_paragraphs(lines, {"line_gap": line_gap})) == parts
+
+
+def test_split_paragraphs_on_a_tag_change():
+    lines = [tagged("heading", "CHAPTER I", y0=100.0), tagged("body", BODY, y0=110.0), tagged("body", BODY, y0=131.6)]
+    assert sizes(split_paragraphs(lines, STATS)) == [1, 2]
+
+
+def test_split_paragraphs_keeps_same_row_pieces_and_every_line():
+    # Sleeper splits some justified lines into one "line" per word
+    lines = [tagged("body", "Sleeper ", y0=100.0), tagged("body", "wakes ", x0=143.0, y0=100.0),
+             tagged("body", BODY, y0=121.6), tagged("body", BODY, y0=150.4)]
+    result = split_paragraphs(lines, STATS)
+    assert sizes(result) == [3, 1]
+    assert [line for paragraph in result for line in paragraph] == lines
+
+
+def test_split_paragraphs_on_an_empty_page():
+    assert split_paragraphs([], STATS) == []
+
+
+def test_split_paragraphs_finds_a_new_paragraph_beside_a_drop_cap():
+    result = split_paragraphs(join_drop_cap(IDX15), STATS)
+    assert [paragraph[0]["text"][:6] for paragraph in result] == ["“Well,", "“I’ve "]
+
+
+# the end of the letter on idx 54 (numbers from the raw JSON), the one place where the indent finds a break the gap misses
+IDX54 = [
+    tagged("body", "with him; you will like him, won’t you?", x0=36.0, y0=623.6),
+    tagged("body", "“Forgive me, remember and love your", x0=61.9, y0=650.8, size=10.8),
+    tagged("body", "“NASTENKA.”", x0=61.9, y0=666.6, size=10.8),
+    tagged("body", "I read that letter over and over again for a long time; tears", x0=64.8, y0=691.3),
+    tagged("body", "At last it fell from my hands and I hid my face.", x0=36.0, y0=712.9),
+]
+
+
+def test_split_paragraphs_idx54_where_gap_and_indent_disagree():
+    # gap right: the letter has no indent, but +27.2 starts a paragraph
+    # gap wrong, a known miss: the story resumes at the indent after +24.7, under the 25.92 limit
+    result = split_paragraphs(IDX54, STATS)
+    assert sizes(result) == [1, 4]
+    assert result[1][0]["text"].startswith("“Forgive me")
 
 
 @pytest.mark.parametrize("k", [0, 1])
