@@ -22,6 +22,11 @@ class FakeResponse:
         return self.payload
 
 
+def chat_reply(prompt_tokens=30, finish_reason="stop"):
+    return FakeResponse({"choices": [{"message": {"role": "assistant", "content": "Blue"}, "finish_reason": finish_reason}],
+                         "usage": {"prompt_tokens": prompt_tokens}})
+
+
 @pytest.fixture
 def posts(monkeypatch):
     """Fake the HTTP call: record each one and answer with a [3, 4] vector per text, or one chat reply."""
@@ -31,7 +36,7 @@ def posts(monkeypatch):
         calls.append({"url": url, "json": json, "timeout": timeout})
         if "input" in json:
             return FakeResponse({"data": [{"index": i, "embedding": [3.0, 4.0]} for i in range(len(json["input"]))]})
-        return FakeResponse({"choices": [{"message": {"role": "assistant", "content": "Blue"}}]})
+        return chat_reply()
 
     monkeypatch.setattr(llm.SESSION, "post", post)
     return calls
@@ -119,16 +124,65 @@ def test_embed_rejects_a_reply_with_too_few_vectors(monkeypatch):
 def test_generate_sends_the_prompt_and_returns_the_reply(posts):
     assert llm.generate("What colour is the sky?") == "Blue"
     assert posts == [{"url": f"{llm.BASE_URL}/chat/completions", "timeout": llm.TIMEOUT, "json": {
-        "model": llm.CHAT_MODEL, "temperature": 0.0,
+        "model": llm.CHAT_MODEL, "temperature": 0.0, "max_tokens": 1024,
         "messages": [{"role": "user", "content": "What colour is the sky?"}],
     }}]
 
 
-def test_generate_sends_system_and_temperature(posts):
-    llm.generate("Hello", system="Answer in one word.", temperature=0.7)
+def test_generate_sends_system_temperature_and_max_tokens(posts):
+    llm.generate("Hello", system="Answer in one word.", temperature=0.7, max_tokens=64)
     assert posts[0]["json"]["temperature"] == 0.7
+    assert posts[0]["json"]["max_tokens"] == 64
     assert posts[0]["json"]["messages"] == [{"role": "system", "content": "Answer in one word."},
                                             {"role": "user", "content": "Hello"}]
+
+
+LONGEST_PROMPT = (llm.CHAT_CONTEXT - 1024) * llm.CHARS_PER_TOKEN
+
+
+def test_generate_refuses_a_long_prompt_before_any_call(posts):
+    with pytest.raises(llm.LLMError, match=f"{LONGEST_PROMPT + 1} characters"):
+        llm.generate("x" * (LONGEST_PROMPT + 1))
+    assert posts == []
+
+
+def test_generate_limit_counts_the_system_message_and_max_tokens(posts):
+    with pytest.raises(llm.LLMError, match="characters"):
+        llm.generate("x" * (LONGEST_PROMPT - 9), system="y" * 10)
+    with pytest.raises(llm.LLMError, match="characters"):
+        llm.generate("x" * LONGEST_PROMPT, max_tokens=1025)
+    assert posts == []
+
+
+def test_generate_accepts_the_longest_prompt_and_the_stage_5_budget(posts):
+    assert llm.generate("x" * LONGEST_PROMPT) == "Blue"
+    assert LONGEST_PROMPT >= 27300  # 6500 tokens of book prose, at 4.2 characters per token
+
+
+def test_generate_sees_a_cut_in_usage(monkeypatch):
+    answer_with(monkeypatch, chat_reply(llm.CUT_TOKENS))  # what Ollama reports after a cut, whatever the real size
+    with pytest.raises(llm.LLMError, match="cut"):
+        llm.generate("a")
+
+
+def test_generate_refuses_a_prompt_that_leaves_too_little_room(monkeypatch):
+    tokens = llm.CHAT_CONTEXT - 1024 + 1
+    answer_with(monkeypatch, chat_reply(tokens))
+    with pytest.raises(llm.LLMError, match=f"{tokens} tokens"):
+        llm.generate("a")
+    assert llm.generate("a", max_tokens=1023) == "Blue"
+
+
+@pytest.mark.parametrize("prompt_tokens", [llm.CUT_TOKENS - 1, llm.CUT_TOKENS + 1, llm.CHAT_CONTEXT - 1024])
+def test_generate_accepts_a_count_that_fits(monkeypatch, prompt_tokens):
+    answer_with(monkeypatch, chat_reply(prompt_tokens))
+    assert llm.generate("a") == "Blue"
+
+
+def test_generate_refuses_an_answer_cut_by_max_tokens(monkeypatch):
+    answer_with(monkeypatch, chat_reply(finish_reason="length"))
+    with pytest.raises(llm.LLMError, match="max_tokens=20"):
+        llm.generate("a", max_tokens=20)
 
 
 @pytest.mark.parametrize("call", [lambda: llm.embed(["a"]), lambda: llm.generate("a")])
@@ -203,6 +257,11 @@ def test_real_ollama(ollama, monkeypatch):
     assert reply["usage"]["prompt_tokens"] > 2048
     prompt = f"The code word is PELICAN.\n\n{'The night was long. ' * 1000}\n\nWhat is the code word?"
     assert "PELICAN" in llm.generate(prompt).upper()
+    # digits take a token each, so this passes the character limit and only usage can show the cut
+    with pytest.raises(llm.LLMError, match="cut"):
+        llm.generate("1914-1918, 3.14159, 2026-11-01, 42, 007, 8192, " * 300)
+    with pytest.raises(llm.LLMError, match="max_tokens=20"):
+        llm.generate("Write a long essay about the night sky.", max_tokens=20)
     monkeypatch.setattr(llm, "EMBED_MODEL", "no-such-model")
     with pytest.raises(llm.LLMError, match="run: ollama pull no-such-model"):
         llm.embed(["a"])

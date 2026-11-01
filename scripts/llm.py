@@ -11,6 +11,9 @@ TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "120"))  # seconds per request
 BATCH_SIZE = 32  # texts per embeddings request
 # shortcut: this fits bge-m3-8k, which cuts at 8192 tokens, lower it for a plain bge-m3, which cuts at 2048
 MAX_EMBED_CHARS = 12000  # the densest text measured has 1.63 characters per token, book prose 3.6
+CHAT_CONTEXT = 8192  # must equal num_ctx in ollama/qwen2.5-14b-8k.Modelfile
+CUT_TOKENS = CHAT_CONTEXT // 2 + 2  # what usage.prompt_tokens says after Ollama cuts a prompt, whatever its real size
+CHARS_PER_TOKEN = 4  # book prose has 4.2 on the chat model; denser text passes this check and meets the usage check
 MODELFILES = Path(__file__).resolve().parents[1] / "ollama"
 SESSION = requests.Session()  # keeps one connection open between requests
 
@@ -67,9 +70,23 @@ def embed(texts: list[str]) -> np.ndarray:
     return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)  # a zero vector stays zero
 
 
-def generate(prompt: str, system: str | None = None, temperature: float = 0.0) -> str:
-    """Return the chat model's reply to prompt."""
+def generate(prompt: str, system: str | None = None, temperature: float = 0.0, max_tokens: int = 1024) -> str:
+    """Return the chat model's reply to prompt, or raise an LLMError if the prompt or the answer would be cut."""
+    limit = (CHAT_CONTEXT - max_tokens) * CHARS_PER_TOKEN
+    size = len(prompt) + len(system or "")
+    if size > limit:
+        raise LLMError(f"Prompt has {size} characters, over the limit of {limit} with max_tokens={max_tokens}")
     messages = [{"role": "system", "content": system}] if system else []
     messages.append({"role": "user", "content": prompt})
-    reply = post("/chat/completions", {"model": CHAT_MODEL, "messages": messages, "temperature": temperature})
-    return reply["choices"][0]["message"]["content"]
+    reply = post("/chat/completions", {"model": CHAT_MODEL, "messages": messages, "temperature": temperature,
+                                       "max_tokens": max_tokens})
+    tokens = reply["usage"]["prompt_tokens"]
+    if tokens == CUT_TOKENS:  # a real prompt of exactly this size is refused too: rare, and loud rather than silent
+        raise LLMError(f"Ollama cut the prompt to {tokens} tokens: it doesn't fit the context of {CHAT_CONTEXT}")
+    if tokens + max_tokens > CHAT_CONTEXT:
+        raise LLMError(f"Prompt has {tokens} tokens: with max_tokens={max_tokens} it doesn't fit the context of "
+                       f"{CHAT_CONTEXT}")
+    choice = reply["choices"][0]
+    if choice["finish_reason"] == "length":
+        raise LLMError(f"The answer was cut off at max_tokens={max_tokens}: raise it or ask for a shorter answer")
+    return choice["message"]["content"]
