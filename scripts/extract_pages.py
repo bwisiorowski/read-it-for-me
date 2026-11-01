@@ -8,7 +8,6 @@ import pymupdf
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "data" / "raw"
 SCHEMA_VERSION = 2  # 2: pages have width, height and layout lines
-EMPTY_THRESHOLD = 20  # fewer stripped chars = empty page (blank, or only a page number)
 
 
 def page_lines(page: pymupdf.Page) -> list[dict]:
@@ -79,16 +78,15 @@ def save_json(data: dict, out_path: Path) -> None:
 def print_report(data: dict) -> None:
     """Print a short summary of what the extraction found."""
     pages = data["pages"]
-    lengths = {p["page_index"]: len(p["text"].strip()) for p in pages}
-    empty = [i for i, n in lengths.items() if n < EMPTY_THRESHOLD]
-    empty_with_images = [i for i in empty if pages[i]["has_images"]]
-    by_length = sorted((n, i) for i, n in lengths.items() if n >= EMPTY_THRESHOLD)
+    no_text = [p["page_index"] for p in pages if not p["lines"]]
+    no_text_with_images = [i for i in no_text if pages[i]["has_images"]]
+    by_length = sorted((len(p["text"].strip()), p["page_index"]) for p in pages if p["lines"])
     labeled = [(p["page_index"], p["page_label"]) for p in pages if p["page_label"]]
 
     print(data["source"])
     print(f"  pages:            {data['page_count']}")
-    print(f"  empty (<{EMPTY_THRESHOLD} chars): {len(empty)} {empty}")
-    print(f"  ...with images:   {len(empty_with_images)} {empty_with_images} (maybe scanned, would need OCR)")
+    print(f"  pages w/o text:   {len(no_text)} {no_text}")
+    print(f"  ...with images:   {len(no_text_with_images)} {no_text_with_images} (maybe scanned, would need OCR)")
     print(f"  TOC entries:      {len(data['toc'])}")
     print(f"  pages with label: {len(labeled)}/{len(pages)}")
     if labeled:
@@ -99,7 +97,7 @@ def print_report(data: dict) -> None:
             print("  labels are trivial (label == index + 1), not printed page numbers")
     if by_length:
         median = statistics.median(n for n, _ in by_length)
-        print(f"  chars per page:   median {median}, total {sum(lengths.values())}")
+        print(f"  chars per page:   median {median}, total {sum(n for n, _ in by_length)}")
         print(f"  shortest pages:   {[(i, n) for n, i in by_length[:5]]}")
         print(f"  longest pages:    {[(i, n) for n, i in by_length[:-6:-1]]}")
     print(f"  layout lines:     {sum(len(p['lines']) for p in pages)}")

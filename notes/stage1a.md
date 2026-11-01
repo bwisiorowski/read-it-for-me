@@ -1,6 +1,6 @@
 # Stage 1a notes: raw text of white_nights.pdf
 
-Source: `sample_data/white_nights.pdf`, extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, plain `page.get_text()`).
+Source: `data/pdf/white_nights.pdf`, extracted with `scripts/extract_pages.py` (PyMuPDF 2.0, plain `page.get_text()`).
 57 pages, 50 with text, 1549 text lines, no images.
 
 - **Where:** `idx` = `page_index` (0-based), `p` = page number in a PDF viewer (idx + 1). The book has no printed page numbers (see 10).
@@ -166,14 +166,18 @@ Source: `sample_data/white_nights.pdf`, extracted with `scripts/extract_pages.py
   - **Other PDFs:** Other books may not indent paragraphs (they may use spacing instead), and their margins and font sizes differ. Don't hardcode 36.0/64.8/14.4.
   - **Per-book stats:** Compute the values per book, not per page. On a dialogue-heavy page most lines can be paragraph starts, so that page's most common x could be the indent. From all body-font lines: body size = most common size, margin = most common x, indent = most common x clearly greater than the margin, normal line gap = most common y gap. Sanity-check that the indent is greater than the margin and appears on at least a few percent of lines.
   - **Mirrored margins:** Some books mirror margins on left and right pages. White Nights doesn't. If a book does, compute the stats separately for even and odd pages.
-  - **Drop caps:** The lines beside a drop cap start at x 65.5, only 0.7 from the indent (64.8), so any indent tolerance marks them as paragraph starts. Rule: a line whose y falls within the drop cap's y range (`y0` to `y1`) is beside it and isn't a paragraph start. `y1` is saved for this. On idx 4 the drop cap's box runs from y 89.6 to 159.7, so the margin line at y 156.2, below the cap, also falls in that range. Also require `x0` ≥ the drop cap's `x1` (64.1).
+  - **Drop caps:** The lines beside a drop cap start at x 65.5, only 0.7 from the body indent (64.8), so the book margin and indent don't work there.
+    - **Beside:** A line is beside the cap when its `y0` is within the cap's `y0`–`y1` **and** its `x0` ≥ the cap's `x1`. On idx 4 the margin line at y 156.2 is inside the y range (up to 159.7) but left of `x1` (64.1), so it isn't beside.
+    - **Local margin:** Beside lines get a local margin, the `x0` of the first beside line. The indent there is that margin + 28.8.
+  - **idx 15:** A line beside the drop cap can start a paragraph. Its first beside line is at x 137.5 (the cap ends at 135.8), and `“I’ve been here…` starts at 166.3 = 137.5 + 28.8 after a +28.8 gap. So "beside lines never start a paragraph" is wrong.
+  - **Title page:** "White Nights" and "Fyodor Dostoyevsky" are 28.8, exactly 2× the body size, so "≥ 2× body" isn't a safe drop-cap rule. Use ≥ 3× (the caps are 5×) plus "one letter after an optional quote", and tag only body pages.
   - **Letters:** The letter lines (size 10.8) don't follow the body indent rule.
     - On idx 34, every letter line starts at x 61.9, with no indent.
     - Each letter paragraph is its own block (24, 25) and starts with `“‘`.
     - A new letter paragraph leaves a bigger gap (y +21.6 instead of +15.8).
     - The idx 34 letter is also extracted out of order, after body text lower on the page, just like the idx 54 signature.
 
-    Treat consecutive letter-font lines as their own block type, with a new paragraph when the block changes or the gap is bigger. The final letter on idx 53–54 is in the body font. Only its closing is 10.8.
+    The final letter on idx 53–54 is in the body font. Only its closing is 10.8. Decision: no separate letter rule (see Decisions).
   - **Sorting by y:** This breaks two-column pages and footnotes.
   - **Scans:** Scanned or OCR'd PDFs have no reliable font data.
   - **Pipeline:** 1b only reads `data/raw/`. Resolved: see Decisions.
@@ -184,6 +188,13 @@ Source: `sample_data/white_nights.pdf`, extracted with `scripts/extract_pages.py
 - **One font per line:** `size` is the largest span size, and `font` and `bold` come from the span with the most characters. Italic words inside a line are lost (about 14 lines in this book). Store spans if a book needs them.
 - **Rounding:** Coordinates are rounded to 1 decimal.
 - **Check:** `extract_pages.py` warns if a page's `text` and `lines` don't hold the same non-whitespace characters. White Nights: all 57 pages match.
+- **Cleaning check:** `clean_pages.py` warns if cleaning changes a body page's non-whitespace characters. White Nights: all 48 body pages match.
+- **Blank pages:** A page is blank when it has no images and its text is empty or only a page number (`12`, `xiv`). A page whose text matches a TOC title is never blank.
+- **Letters:** They get no rule of their own. Letter lines are treated as ordinary paragraphs (the line-gap rule). The letter font only mattered for keeping `“NASTENKA.”` from becoming a heading, and the body-font check in the inline-heading rule already does that.
+- **1b scope:**
+  - **Rules:** Headings, paragraphs (falling back to the line-gap rule when a book has no indent) and the drop-cap join.
+  - **Done when:** White Nights and one private PDF both give sensible paragraphs and headings, and the character check passes.
+  - **After that:** Move on to Stage 2. Come back only if the Stage 6 eval shows chunk quality is the problem.
 
 ## Not found in this book
 

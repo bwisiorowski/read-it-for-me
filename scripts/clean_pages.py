@@ -9,6 +9,9 @@ PAGE_NUMBER = re.compile(r"\d+|[ivxlcdm]+", re.IGNORECASE)  # 12, xiv
 MIN_INDENT = 3.0  # an indent must be at least this far right of the margin
 INDENT_TOLERANCE = 2.0  # x distance that still counts as "at the indent"
 MIN_INDENT_SHARE = 0.05  # indent must appear on at least this share of lines
+CENTER_TOLERANCE = 3.0  # points a heading's center may be off the page center
+DROPCAP_FACTOR = 3  # drop caps are 5x the body size here; the title page is only 2x
+DROPCAP_TEXT = re.compile(r"[“\"‘']?[^\W\d_]")  # one letter after an optional opening quote: I, “W
 
 
 def load_raw(path: Path) -> dict:
@@ -19,6 +22,11 @@ def load_raw(path: Path) -> dict:
     if version != SCHEMA_VERSION:
         raise ValueError(f"schema_version {version}, expected {SCHEMA_VERSION}. Re-run extract_pages.py.")
     return data
+
+
+def chars(text: str) -> list[str]:
+    """Sorted non-whitespace characters, to check that cleaning loses or adds nothing."""
+    return sorted("".join(text.split()))
 
 
 def reading_order(lines: list[dict]) -> list[dict]:
@@ -43,9 +51,13 @@ def has_line(page: dict, text: str) -> bool:
     return any(line["text"].strip().lower() == text.strip().lower() for line in page["lines"])
 
 
-def font_stats(pages: list[dict], size: float) -> dict:
-    """Margin, indent and normal line gap of the non-bold lines in one font size, over the whole book."""
-    by_page = [[line for line in reading_order(p["lines"]) if line["size"] == size and not line["bold"]] for p in pages]
+def book_stats(data: dict) -> dict:
+    """Body font size, margin, indent and normal line gap, over the whole book."""
+    size = most_common(line["size"] for p in data["pages"] for line in p["lines"] if not line["bold"])
+    if size is None:
+        raise ValueError("no text lines (scanned PDF?)")
+    by_page = [[line for line in reading_order(p["lines"]) if line["size"] == size and not line["bold"]]
+               for p in data["pages"]]
     xs = [line["x0"] for page in by_page for line in page]
     gaps = [round(b["y0"] - a["y0"], 1) for page in by_page for a, b in zip(page, page[1:])]
     margin = most_common(xs)
@@ -55,19 +67,6 @@ def font_stats(pages: list[dict], size: float) -> dict:
         indent = None
     return {"size": size, "lines": len(xs), "margin": margin, "indent": indent,
             "indent_share": round(share, 2), "line_gap": most_common(gaps)}
-
-
-def book_stats(data: dict) -> dict:
-    """Stats for the body font and for the most common smaller font (letters in White Nights)."""
-    sizes = [line["size"] for p in data["pages"] for line in p["lines"] if not line["bold"]]
-    body_size = most_common(sizes)
-    if body_size is None:
-        raise ValueError("no text lines (scanned PDF?)")
-    letter_size = most_common(s for s in sizes if s < body_size)
-    stats = {"body": font_stats(data["pages"], body_size)}
-    if letter_size:
-        stats["letter"] = font_stats(data["pages"], letter_size)
-    return stats
 
 
 def chapter_starts(data: dict) -> list[tuple[str, int]]:
@@ -101,21 +100,68 @@ def classify_pages(data: dict) -> list[str]:
     return kinds
 
 
+def tag_line(line: dict, stats: dict, page_width: float) -> str:
+    """Tag a line as heading, dropcap or body."""
+    if line["bold"] and abs((line["x0"] + line["x1"]) / 2 - page_width / 2) <= CENTER_TOLERANCE:
+        return "heading"
+    if line["size"] >= DROPCAP_FACTOR * stats["size"] and DROPCAP_TEXT.fullmatch("".join(line["text"].split())):
+        return "dropcap"
+    return "body"
+
+
+def tag_page(page: dict, stats: dict) -> list[dict]:
+    """Copies of the page's lines, each with a "tag" key."""
+    return [{**line, "tag": tag_line(line, stats, page["width"])} for line in page["lines"]]
+
+
+def join_drop_cap(lines: list[dict]) -> list[dict]:
+    """Join the drop cap to the first line beside it; lines beside it get their own "margin".
+
+    Expects one page's tagged lines in reading order. Returns new dicts and leaves the input unchanged.
+    """
+    caps = [i for i, line in enumerate(lines) if line["tag"] == "dropcap"]
+    if not caps:
+        return lines
+    cap = lines[caps[0]]
+    beside = [i for i, line in enumerate(lines) if cap["y0"] <= line["y0"] <= cap["y1"] and line["x0"] >= cap["x1"]]
+    if not beside:  # broken PDF: nothing to join to, so keep the cap as an ordinary line
+        return [{**line, "tag": "body"} if line is cap else line for line in lines]
+    margin = lines[beside[0]]["x0"]  # read before the first line's x0 moves to the cap
+    result = [dict(line) for line in lines]
+    for i in beside:
+        result[i]["margin"] = margin  # beside the cap the indent is measured from here (idx 15)
+    first = result[beside[0]]
+    first["text"] = cap["text"] + first["text"]
+    first["x0"] = cap["x0"]
+    del result[caps[0]]
+    return result
+
+
+def clean_page(page: dict, stats: dict) -> list[dict]:
+    """The cleaning steps so far for one body page: tags, reading order, drop cap joined."""
+    return join_drop_cap(reading_order(tag_page(page, stats)))
+
+
 def print_summary(data: dict, stats: dict, kinds: list[str]) -> None:
-    """Print the book stats and page kinds."""
+    """Print the book stats, page kinds, chapters and tags, and check that cleaning keeps every character."""
     print(data["source"])
-    for name, s in stats.items():
-        indent = f"{s['indent']} ({s['indent_share']:.0%} of lines)" if s["indent"] else "none"
-        print(f"  {name + ':':13} size {s['size']}, margin {s['margin']}, indent {indent}, "
-              f"line gap {s['line_gap']}, {s['lines']} lines")
-    if not stats["body"]["indent"]:
-        print("  WARNING: no paragraph indent found in the body font")
+    indent = f"{stats['indent']} ({stats['indent_share']:.0%} of lines)" if stats["indent"] else "none"
+    print(f"  {'body font:':13} size {stats['size']}, margin {stats['margin']}, indent {indent}, "
+          f"line gap {stats['line_gap']}, {stats['lines']} lines")
+    if not stats["indent"]:
+        print("  WARNING: no paragraph indent found, paragraphs will need the line-gap rule")
     for kind in ("blank", "toc", "front_matter", "body"):
         print(f"  {kind + ':':13} {[i for i, k in enumerate(kinds) if k == kind]}")
     chapters = chapter_starts(data)
     print(f"  {'chapters:':13} {chapters}")
     if not chapters:
         print("  WARNING: no bookmark matched a chapter page, so title and contents pages count as body")
+    body = [p for p, kind in zip(data["pages"], kinds) if kind == "body"]
+    tags = Counter(line["tag"] for p in body for line in tag_page(p, stats))
+    print(f"  {'tags:':13} {dict(tags.most_common())} (body pages)")
+    for p in body:
+        if chars("".join(line["text"] for line in clean_page(p, stats))) != chars(p["text"]):
+            print(f"  WARNING: idx {p['page_index']}: cleaning changed the characters")
 
 
 if __name__ == "__main__":
