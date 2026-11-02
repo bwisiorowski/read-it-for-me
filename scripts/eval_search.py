@@ -1,10 +1,14 @@
+import argparse
 import json
 import sys
 from pathlib import Path
 
 import numpy as np
+import psycopg
 
+import db
 import llm
+from retrieval import retrieve
 
 ROOT = Path(__file__).resolve().parents[1]
 EMB_DIR = ROOT / "data" / "emb"
@@ -49,16 +53,25 @@ def first_hit(ranked: list, match) -> int | None:
     return next((rank for rank, item in enumerate(ranked, 1) if match(item)), None)
 
 
+def score(question: dict, ranked: list[dict]) -> dict:
+    """The rank of the first page hit and the first evidence hit in a question's ranked units."""
+    return {"question": question, "top": ranked[0],
+            "page": first_hit(ranked, lambda unit: page_match(unit, question)),
+            "evidence": first_hit(ranked, lambda unit: evidence_match(unit, question))}
+
+
 def evaluate(questions: list[dict], units: list[dict], vectors: np.ndarray, queries) -> list[dict]:
-    """Search each question's own book; record the rank of its first page hit and first evidence hit."""
+    """Search each question's own book in a numpy index and score the ranking."""
     results = []
     for q, query in zip(questions, queries):
         rows = [i for i, unit in enumerate(units) if unit["book"] == q["book"]]
-        ranked = [units[rows[j]] for j in top_rows(query, vectors[rows], max(KS))]
-        results.append({"question": q, "top": ranked[0],
-                        "page": first_hit(ranked, lambda unit: page_match(unit, q)),
-                        "evidence": first_hit(ranked, lambda unit: evidence_match(unit, q))})
+        results.append(score(q, [units[rows[j]] for j in top_rows(query, vectors[rows], max(KS))]))
     return results
+
+
+def evaluate_db(questions: list[dict], conn: psycopg.Connection) -> list[dict]:
+    """Search each question's own book in Postgres with retrieve() and score the ranking."""
+    return [score(q, retrieve(q["question"], q["book"], max(KS), conn)) for q in questions]
 
 
 def hit_counts(results: list[dict]) -> dict:
@@ -74,9 +87,9 @@ def table_row(label: str, results: list[dict]) -> str:
 HEADER = f"  {'':34} {'n':>4}" + "".join(f"{f'{by[:4]}@{k}':>9}" for by, k in COLUMNS)
 
 
-def report(name: str, units: list[dict], results: list[dict]) -> None:
+def report(name: str, size: int, results: list[dict]) -> None:
     """Print hit counts overall, per book and per question type, then the misses at the largest k."""
-    print(f"\n== {name}: {len(units)} units, {llm.EMBED_MODEL}")
+    print(f"\n== {name}: {size} units, {llm.EMBED_MODEL}")
     print(HEADER)
     print(table_row("all", results))
     for key in ("book", "type"):
@@ -91,24 +104,37 @@ def report(name: str, units: list[dict], results: list[dict]) -> None:
         print(f"        top: idx {top['pages']} {' '.join(top['text'].split())[:80]}")
 
 
-def main(names: list[str]) -> None:
+def main(names: list[str], use_db: bool) -> None:
     questions = [q for q in json.loads(QUESTIONS_PATH.read_text(encoding="utf-8")) if q["evidence"]]
     indexes = {name: load_index(EMB_DIR / f"{name}.json", llm.EMBED_MODEL) for name in names}
-    queries = llm.embed([q["question"] for q in questions])
+    queries = llm.embed([q["question"] for q in questions]) if indexes else []
     summary = []
     for name, (units, vectors) in indexes.items():
         results = evaluate(questions, units, vectors, queries)
-        report(name, units, results)
+        report(name, len(units), results)
         summary.append(table_row(f"{name} ({len(units)} units)", results))
+    if use_db:
+        with db.connect() as conn:
+            loaded = ", ".join(row[0] for row in conn.execute("SELECT DISTINCT chunk_settings->>'index' FROM books"))
+            size = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
+            results = evaluate_db(questions, conn)
+        report(f"db: {loaded}", size, results)
+        summary.append(table_row(f"db: {loaded} ({size} units)", results))
     print(f"\n== comparison, {len(questions)} questions with evidence")
     print(HEADER)
     print("\n".join(summary))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: python scripts/eval_search.py paragraphs [pages ...]")
+    parser = argparse.ArgumentParser(description="Hit@k by page and by evidence for numpy indexes or the database.")
+    parser.add_argument("names", nargs="*", help="indexes in data/emb, such as paragraphs chunks2000")
+    parser.add_argument("--db", action="store_true", help="also search the chunks loaded in Postgres with retrieve()")
+    args = parser.parse_args()
+    if not args.names and not args.db:
+        parser.error("give index names, --db, or both")
     try:
-        main(sys.argv[1:])
-    except (ValueError, OSError, llm.LLMError) as e:  # a wrong or missing index, or Ollama down
+        main(args.names, args.db)
+    except psycopg.OperationalError as e:
+        sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
+    except (ValueError, OSError, RuntimeError, llm.LLMError) as e:  # a wrong or missing index, Ollama down, no .env
         sys.exit(str(e))

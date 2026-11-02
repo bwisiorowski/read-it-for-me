@@ -79,6 +79,12 @@ def chunk_units(book: str, data: dict, size: int, overlap: int = 0, title: str |
     return units
 
 
+def book_title(name: str) -> str:
+    """A title made from the file name: when_the_sleeper_wakes becomes When The Sleeper Wakes."""
+    # shortcut: the title comes from the file name, read it from the title page if a name says too little
+    return name.replace("_", " ").title()
+
+
 def same_text(data: dict, units: list[dict]) -> bool:
     """True if the chunks hold the body blocks' text in order, with nothing lost, added or repeated."""
     def squeeze(texts):
@@ -101,8 +107,7 @@ def main() -> None:
     units = []
     for path in args.books or sorted(CLEAN_DIR.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
-        # shortcut: the title comes from the file name, read it from the title page if a name says too little
-        title = path.stem.replace("_", " ").title() if args.prefix else None
+        title = book_title(path.stem) if args.prefix else None
         book = chunk_units(path.stem, data, args.size, args.overlap, title)
         sizes = [len(unit["text"]) for unit in book]
         split = sum(n > 1 for n in Counter((p, b) for unit in book for p, b in unit["blocks"]).values())

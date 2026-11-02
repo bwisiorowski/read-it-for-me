@@ -1,0 +1,137 @@
+import numpy as np
+import psycopg
+import pytest
+
+import db
+from load_book import book_title, chunk_settings, load
+
+MODEL = "bge-m3-8k"
+
+
+def write_env(tmp_path, text):
+    path = tmp_path / ".env"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def no_postgres_env(monkeypatch):
+    for name in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "POSTGRES_HOST", "POSTGRES_PORT"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_read_env_skips_comments_blank_and_broken_lines(tmp_path):
+    path = write_env(tmp_path, '# comment\nPOSTGRES_USER=rag\n\nPOSTGRES_PASSWORD = "se=cret"\nBROKEN LINE\n')
+    assert db.read_env(path) == {"POSTGRES_USER": "rag", "POSTGRES_PASSWORD": "se=cret"}
+
+
+def test_read_env_of_a_missing_file(tmp_path):
+    assert db.read_env(tmp_path / ".env") == {}
+
+
+def test_settings_come_from_the_env_file_and_environment_variables_win(tmp_path, no_postgres_env):
+    path = write_env(tmp_path, "POSTGRES_USER=rag\nPOSTGRES_PASSWORD=pw\nPOSTGRES_DB=books\nPOSTGRES_HOST=db.local\n"
+                               "POSTGRES_PORT=5432\n")
+    no_postgres_env.setenv("POSTGRES_PORT", "6543")
+    assert db.settings(path) == {"host": "db.local", "port": 6543, "user": "rag", "password": "pw", "dbname": "books"}
+
+
+def test_settings_default_host_and_port(tmp_path, no_postgres_env):
+    path = write_env(tmp_path, "POSTGRES_USER=rag\nPOSTGRES_PASSWORD=pw\nPOSTGRES_DB=books\n")
+    assert (db.settings(path)["host"], db.settings(path)["port"]) == ("127.0.0.1", 5432)
+
+
+def test_settings_need_user_password_and_database(tmp_path, no_postgres_env):
+    with pytest.raises(RuntimeError, match="POSTGRES_PASSWORD"):
+        db.settings(write_env(tmp_path, "POSTGRES_USER=rag\nPOSTGRES_DB=books\n"))
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("chunks2000", {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}),
+    ("chunks2000-o1-prefix", {"index": "chunks2000-o1-prefix", "size": 2000, "overlap": 1, "prefix": True}),
+    ("pages", {"index": "pages"}),
+])
+def test_chunk_settings_come_from_the_index_name(name, expected):
+    assert chunk_settings(name) == expected
+
+
+def test_book_title_from_the_file_name():
+    assert book_title("when_the_sleeper_wakes") == "When The Sleeper Wakes"
+
+
+def test_load_refuses_vectors_that_do_not_match_the_units():
+    with pytest.raises(ValueError, match="3 vectors for 2 units"):
+        load(None, "chunks2000", [unit("a", 0, [4]), unit("a", 1, [5])], vectors(3), MODEL)
+
+
+def unit(book, n, pages, embed_text=None):
+    result = {"book": book, "id": f"{book}-{n}", "text": f"text {n}", "pages": pages, "chapter": "One",
+              "blocks": [[pages[0], n]]}
+    if embed_text:
+        result["embed_text"] = embed_text
+    return result
+
+
+def vectors(n, dim=1024):
+    rows = np.random.default_rng(n).random((n, dim), dtype=np.float32)
+    return rows / np.linalg.norm(rows, axis=1, keepdims=True)
+
+
+def columns(conn, table):
+    return dict(conn.execute("SELECT attname, format_type(atttypid, atttypmod) FROM pg_attribute "
+                             "WHERE attrelid = %s::regclass AND attnum > 0 AND NOT attisdropped", (table,)))
+
+
+def chunk_rows(conn):
+    return conn.execute("SELECT b.name, c.chunk_index, c.chapter, c.text, c.embed_text, c.pages, c.blocks, c.embedding "
+                        "FROM chunks c JOIN books b ON b.id = c.book_id ORDER BY b.name, c.chunk_index").fetchall()
+
+
+@pytest.mark.db
+def test_create_schema_twice_and_its_columns(conn):
+    db.create_schema(conn)
+    assert set(columns(conn, "books")) == {"id", "name", "title", "embed_model", "chunk_settings"}
+    chunk_columns = columns(conn, "chunks")
+    assert set(chunk_columns) == {"id", "book_id", "chunk_index", "chapter", "text", "embed_text", "pages", "blocks",
+                                  "embedding"}
+    assert (chunk_columns["pages"], chunk_columns["blocks"], chunk_columns["embedding"]) == (
+        "integer[]", "jsonb", "vector(1024)")
+
+
+@pytest.mark.db
+def test_load_writes_books_and_chunks(conn):
+    units = [unit("a_novel", 0, [4]), unit("a_novel", 1, [4, 5], embed_text="A Novel — One\ntext 1"),
+             unit("b_novel", 0, [7])]
+    rows = vectors(3)
+    assert load(conn, "chunks2000", units, rows, MODEL) == {"a_novel": 2, "b_novel": 1}
+    settings = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
+    assert conn.execute("SELECT name, title, embed_model, chunk_settings FROM books ORDER BY name").fetchall() == [
+        ("a_novel", "A Novel", MODEL, settings), ("b_novel", "B Novel", MODEL, settings)]
+    stored = chunk_rows(conn)
+    assert [row[:7] for row in stored] == [
+        ("a_novel", 0, "One", "text 0", None, [4], [[4, 0]]),
+        ("a_novel", 1, "One", "text 1", "A Novel — One\ntext 1", [4, 5], [[4, 1]]),
+        ("b_novel", 0, "One", "text 0", None, [7], [[7, 0]]),
+    ]
+    assert np.allclose(np.array([row[7].to_numpy() for row in stored]), rows, atol=1e-6)  # pgvector's Vector
+
+
+@pytest.mark.db
+def test_reloading_a_book_replaces_its_rows(conn):
+    load(conn, "chunks2000", [unit("a_novel", 0, [4]), unit("a_novel", 1, [5]), unit("b_novel", 0, [7])], vectors(3),
+         MODEL)
+    ids = dict(conn.execute("SELECT name, id FROM books"))
+    load(conn, "chunks1000", [unit("a_novel", 0, [9])], vectors(1), MODEL)
+    assert [row[:2] + row[5:6] for row in chunk_rows(conn)] == [("a_novel", 0, [9]), ("b_novel", 0, [7])]
+    assert dict(conn.execute("SELECT name, id FROM books")) == ids
+    assert conn.execute("SELECT chunk_settings->>'index' FROM books WHERE name = 'a_novel'").fetchone()[0] == "chunks1000"
+
+
+@pytest.mark.db
+def test_a_failed_reload_keeps_the_old_rows(conn):
+    load(conn, "chunks2000", [unit("a_novel", 0, [4]), unit("a_novel", 1, [5])], vectors(2), MODEL)
+    with pytest.raises(psycopg.Error):  # 3 dimensions don't fit vector(1024)
+        load(conn, "chunks1000", [unit("a_novel", 0, [9]), unit("a_novel", 1, [9])], vectors(2, dim=3), MODEL)
+    assert [row[5] for row in chunk_rows(conn)] == [[4], [5]]
+    assert conn.execute("SELECT chunk_settings->>'index' FROM books").fetchone()[0] == "chunks2000"
