@@ -15,8 +15,9 @@ MATRIX_PAGES = {  # few pages: the table has a column per paragraph
     "when_the_sleeper_wakes": [41, 42, 259],
 }
 SEARCH_PAGES = {  # every page eval/questions.json expects, so each question competes with the others pages
-    "white_nights": [11, 12, 16, 20, 21, 22, 27, 32, 53, 54, 55],
-    "when_the_sleeper_wakes": [7, 8, 20, 30, 31, 33, 41, 42, 61, 72, 82, 99, 104, 114, 258, 259],
+    "white_nights": [7, 8, 11, 12, 16, 20, 21, 22, 27, 29, 32, 53, 54, 55],
+    "when_the_sleeper_wakes": [6, 7, 8, 15, 20, 30, 31, 33, 41, 42, 61, 62, 72, 81, 82, 99, 104, 114, 115, 154, 258,
+                               259],
 }
 TOP_K = 3
 TIMED_PARAGRAPHS = 100
