@@ -6,8 +6,8 @@ Checked on Ollama 0.40.13 with an AMD Radeon RX 9070 XT (16 GB).
 
 ## Status
 
-- **Built:** `embed`, `generate` and clear errors in `llm.py`, the two model variants in `ollama/`, faked unit tests and one real integration test.
-- **To do in Stage 2:** Embed a book, compute cosine similarity with numpy and try a few searches.
+- **Built:** `embed`, `generate` and clear errors in `llm.py`, the two model variants in `ollama/`, faked unit tests, one real integration test, `eval/questions.json` and `scripts/explore_embeddings.py`.
+- **Next:** Stage 3, chunking. See First search results below.
 
 ## Constraints
 
@@ -17,6 +17,29 @@ Stage 3 and Stage 5 depend on these.
 - **Chat budget:** Prompt + `max_tokens` ≤ 8192. With `max_tokens = 1024`, retrieved context + question + instructions must stay under about 6500 tokens. For example, 8 chunks × 500 tokens + 1000 tokens of instructions fits comfortably.
 - **Speed:** A prompt of about 7800 tokens with an answer capped at 1000 tokens took about 25 s, and `generate` now refuses that pair. Reading a fresh 8000-token prompt takes about 5 s, and answers run at about 50 tokens per second, so a 6500-token prompt with a 750-token answer takes about 20 s. Shorter prompts are faster. That's useful for the eval runtime in Stage 6.
 - **Polish:** It fills the chat budget much faster. On the chat model it runs at about 2.6–2.75 characters per token, against 4.2–4.45 for English prose, and its words are longer too, so a Polish book gets about 45% fewer words into the same budget. On `bge-m3` it's 3.63, against 3.7–4.0, so a chunk of the same tokens holds about 19% fewer words. Stage 5 top-k needs the bigger change, and Stage 3 chunk sizes a smaller one. This comes from one 163-word passage, so measure a real Polish book first.
+
+## First search results
+
+From `scripts/explore_embeddings.py` and one throwaway comparison, with the 12 questions in `eval/questions.json`. A hit means a page the question expects is in the top k.
+
+| Searched | Units | Top 1 | Top 3 | Top 10 |
+|---|---|---|---|---|
+| Listed pages, paragraphs (the script) | 251 | 3 | 6 | 9 |
+| Listed pages, paragraphs of 200+ characters | 75 | 6 | 7 | 10 |
+| Listed pages, each page one unit | 27 | 6 | 9 | 12 |
+| Whole books, paragraphs | 2223 | 2 | 2 | 6 |
+| Whole books, paragraphs of 200+ characters | 908 | 1 | 3 | 6 |
+| Whole books, each page one unit | 297 | 3 | 5 | 6 |
+
+- **Short lines win:** In whole-book search, 26 of the 36 top-3 results are paragraphs under 60 characters, like `“Yes,” said Graham.`, though those are only 25% of paragraphs. A short line holding a name sits close to a short question, while a long paragraph's vector is spread over many things. Stage 3 chunks should merge short lines with their neighbours.
+- **Listed pages flatter the result:** Top 3 falls from 6 to 2 of 12 on whole books, so only whole-book numbers count. The 12 questions are a small sample.
+- **Scores aren't confidence:** A wrong paragraph scored 0.703 on "Why can't Graham sleep?", and the right one scored 0.537 on the promise question. No cut-off separates them.
+- **Scores sit in a narrow band:** Unrelated paragraphs of one book score about 0.35–0.55, and paragraphs on one topic 0.72–0.76.
+- **A page hit can be hollow:** "Who is Ostrog?" hits idx 114 with `“I am Ostrog.”`, which doesn't answer it.
+- **Graham questions:** Idx 7 and 8 never use his name, and both "Why can't Graham sleep?" questions missed the top 10 in five of the six runs.
+- **Polish:** Polish questions on English text work about as well as English ones. `Dlaczego Graham nie może spać?` got the same top 3 as its English twin, and the other Polish question found the right paragraph at rank 2 where the English one came 5th.
+- **Vectors:** 1024 dimensions, and the raw norm is 1.000001, so `bge-m3` already normalizes them. `embed` normalizes anyway.
+- **Batches:** 100 paragraphs took 2.31 s as one request each and 1.64 s in batches of 32, so batches are 1.4× faster. That's one run. Both books (2223 paragraphs) take about 36 s.
 
 ## Setup
 
