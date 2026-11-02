@@ -68,10 +68,10 @@ def hit_counts(results: list[dict]) -> dict:
 
 def table_row(label: str, results: list[dict]) -> str:
     counts = hit_counts(results)
-    return f"  {label:28} {len(results):4}" + "".join(f"{counts[column]:>9}" for column in COLUMNS)
+    return f"  {label:34} {len(results):4}" + "".join(f"{counts[column]:>9}" for column in COLUMNS)
 
 
-HEADER = f"  {'':28} {'n':>4}" + "".join(f"{f'{by[:4]}@{k}':>9}" for by, k in COLUMNS)
+HEADER = f"  {'':34} {'n':>4}" + "".join(f"{f'{by[:4]}@{k}':>9}" for by, k in COLUMNS)
 
 
 def report(name: str, units: list[dict], results: list[dict]) -> None:

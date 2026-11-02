@@ -18,7 +18,7 @@ if __name__ == "__main__":
     units = json.loads(path.read_text(encoding="utf-8"))
     start = time.perf_counter()
     try:
-        vectors = llm.embed([unit["text"] for unit in units])
+        vectors = llm.embed([unit.get("embed_text", unit["text"]) for unit in units])  # chunk_book.py --prefix
     except llm.LLMError as e:
         sys.exit(str(e))
     EMB_DIR.mkdir(parents=True, exist_ok=True)
