@@ -6,8 +6,22 @@ Checked on Ollama 0.40.13 with an AMD Radeon RX 9070 XT (16 GB).
 
 ## Status
 
-- **Built:** `embed`, `generate` and clear errors in `llm.py`, the two model variants in `ollama/`, faked unit tests, one real integration test, `eval/questions.json` and `scripts/explore_embeddings.py`.
-- **Next:** Stage 3, chunking. See First search results below.
+- **Built:** `embed`, `generate` and clear errors in `llm.py`, the two model variants in `ollama/`, faked unit tests, one real integration test, `eval/questions.json`, `scripts/explore_embeddings.py`, and the search eval (`export_units.py`, `build_index.py`, `eval_search.py`).
+- **Next:** Stage 3, chunking. See Search eval below.
+
+## Search eval
+
+`export_units.py` writes `data/units/paragraphs.json` and `pages.json` from the clean books. `build_index.py` embeds a units file into `data/emb/`, which took 43 s for paragraphs and 15 s for pages. `eval_search.py` scores the indexes. Each question searches only its own book, and the 2 questions the book can't answer are skipped, leaving 28. A page unit averages 2253 characters in White Nights and 1883 in Sleeper, and a paragraph has a median of 122 and 149.
+
+| Index | Units | Page @1 | Page @3 | Page @10 | Evidence @1 | Evidence @3 | Evidence @10 |
+|---|---|---|---|---|---|---|---|
+| Paragraphs | 2223 | 7 | 8 | 15 | 0 | 1 | 5 |
+| Pages | 297 | 8 | 13 | 18 | 7 | 12 | 17 |
+
+- **Evidence vs page:** Evidence hits are lower, as expected. With paragraphs, 10 of the 15 page hits in the top 10 are hollow: the right page, but a line without the answer, like `“I am Ostrog.”` or `“Who is it, Nastenka?”`. At rank 1 it's 7 page hits and 0 evidence hits. With pages, the evidence follows the page almost exactly (17 of 18), because a page unit holds the whole page.
+- **Per type:** `ending` fails in both baselines, 0 of 2 each. `when` is the weakest with paragraphs (0 of 4) but gets 3 of 4 with pages, and `fact` goes from 2 of 12 to 8 of 12. So `fact` and `when` are weak only at paragraph level. The ending questions match passages that talk about endings, like `“And how did it end?”` and "I want very much to know how it will end", not the last pages. Each type has 2–12 questions, so one question moves it a lot.
+- **What wins over paragraphs:** Short lines that repeat a name from the question. In 19 of the 23 misses the top paragraph is under 60 characters, and in 18 it contains a name from the question. `“My name is Nastenka.”` comes first for 5 White Nights questions, and `“Where do these sleep?” asked Graham.` for both sleep questions. 12 of the 23 are in the right chapter, but only 8 within 3 pages: the right chapter, the wrong page.
+- **What wins over pages:** Other pages about the same character. 9 of the 11 tops contain a name from the question, and only 3 are in the right chapter. All 11 page misses are paragraph misses too: why Graham can't sleep (English and Polish), both endings, the London description, who Warming is, Nastenka's and Graham's ages, where the narrator first sees Nastenka, how long Graham sleeps, and who Ostrog is. That last one is a page hit at rank 1, but its evidence is on other pages.
 
 ## Constraints
 
