@@ -34,7 +34,7 @@ def load_raw(path: Path) -> dict:
     # shortcut: a JSON file whose top level isn't an object crashes here with AttributeError, add a type check if other files land in data/raw
     version = data.get("schema_version")
     if version != SCHEMA_VERSION:
-        raise ValueError(f"schema_version {version}, expected {SCHEMA_VERSION}. Re-run extract_pages.py.")
+        raise ValueError(f"schema_version {version}, expected {SCHEMA_VERSION}. Re-run python -m rag.pdf.")
     return data
 
 
@@ -362,7 +362,7 @@ def print_summary(data: dict, stats: dict, kinds: list[str], clean: dict) -> Non
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        sys.exit("usage: python scripts/clean_pages.py data/raw/book.json [more.json ...]")
+        sys.exit("usage: python -m rag.clean data/raw/book.json [more.json ...]")
     for arg in sys.argv[1:]:
         path = Path(arg)
         if not path.is_file():

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from clean_pages import (book_stats, chapter_starts, chars, classify_pages, clean_book, ends_mid_paragraph, is_blank,
+from rag.clean import (book_stats, chapter_starts, chars, classify_pages, clean_book, ends_mid_paragraph, is_blank,
                          join_drop_cap, join_lines, join_wrapped_headings, load_raw, page_blocks, reading_order,
                          remove_furniture, split_paragraphs, tag_line)
 

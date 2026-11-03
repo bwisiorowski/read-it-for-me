@@ -1,6 +1,6 @@
 import json
 
-import llm
+from rag import llm
 
 SYSTEM = (
     "You grade an answer to a question about a book against the expected answer.\n"

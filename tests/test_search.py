@@ -3,7 +3,8 @@ import json
 import numpy as np
 import pytest
 
-from eval_search import evaluate, evidence_match, first_hit, hit_counts, load_index, normalize, top_rows
+from evaluation.search import evaluate, evidence_match, first_hit, hit_counts, normalize, top_rows
+from rag.store import load_index
 
 
 def unit(book, text, *pages):

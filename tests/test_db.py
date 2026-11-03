@@ -2,8 +2,8 @@ import numpy as np
 import psycopg
 import pytest
 
-import db
-from load_book import book_title, chunk_settings, load
+from rag import db
+from rag.store import book_title, chunk_settings, load
 
 MODEL = "bge-m3-8k"
 

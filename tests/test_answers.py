@@ -1,4 +1,4 @@
-from run_answers import grade, summarize
+from evaluation.answers import grade, summarize
 
 QUESTION = {"book": "when_the_sleeper_wakes", "type": "when", "question": "How long does Graham sleep?", "answer": "",
             "pages": [33], "evidence": ["Two hundred and three"]}

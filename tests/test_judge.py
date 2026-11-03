@@ -3,9 +3,9 @@ import json
 import pytest
 import requests
 
-import judge as judge_module
-import llm
-from judge import SCHEMA, judge, supported
+from evaluation import judge as judge_module
+from evaluation.judge import SCHEMA, judge, supported
+from rag import llm
 
 
 @pytest.fixture

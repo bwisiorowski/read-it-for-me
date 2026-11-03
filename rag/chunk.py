@@ -4,12 +4,19 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from export_units import chapter_of
-
 ROOT = Path(__file__).resolve().parents[1]
 CLEAN_DIR = ROOT / "data" / "clean"
 OUT_DIR = ROOT / "data" / "units"
 SENTENCE_END = re.compile(r"[.?!…][”’\"')\]]*\s+")  # went. “Who?” here. . . . ”
+
+
+def chapter_of(page_index: int, chapters: list[dict]) -> str | None:
+    """Title of the last chapter that starts on or before the page, or None before the first one."""
+    title = None
+    for chapter in chapters:  # clean JSON lists them in page order
+        if chapter["page_index"] <= page_index:
+            title = chapter["title"]
+    return title
 
 
 def sentence_cuts(text: str) -> list[int]:

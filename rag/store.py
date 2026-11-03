@@ -1,17 +1,18 @@
+import json
 import re
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import psycopg
 from psycopg.types.json import Jsonb
 
-import db
-import llm
-from chunk_book import book_title
-from eval_search import EMB_DIR, load_index
+from rag import db, llm
+from rag.chunk import book_title
 
-CHUNK_INDEX = re.compile(r"chunks(\d+)(?:-o(\d+))?(-prefix)?")  # the names chunk_book.py gives its files
+EMB_DIR = Path(__file__).resolve().parents[1] / "data" / "emb"
+CHUNK_INDEX = re.compile(r"chunks(\d+)(?:-o(\d+))?(-prefix)?")  # the names rag.chunk gives its files
 UPSERT_BOOK = """
 INSERT INTO books (name, title, embed_model, chunk_settings) VALUES (%s, %s, %s, %s)
 ON CONFLICT (name) DO UPDATE SET title = EXCLUDED.title, embed_model = EXCLUDED.embed_model,
@@ -24,8 +25,20 @@ VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
 """
 
 
+def load_index(path: Path, model: str) -> tuple[list[dict], np.ndarray]:
+    """Units and vectors of an index from rag.build_index; refuses one built with another embedding model."""
+    index = json.loads(path.read_text(encoding="utf-8"))
+    if index["model"] != model:
+        raise ValueError(f"{path.stem} was built with {index['model']}, not {model}: "
+                         "rebuild it with python -m rag.build_index")
+    vectors = np.load(path.with_suffix(".npy"))
+    if len(vectors) != len(index["units"]):
+        raise ValueError(f"{path.stem} has {len(vectors)} vectors for {len(index['units'])} units: rebuild it")
+    return index["units"], vectors
+
+
 def chunk_settings(index: str) -> dict:
-    """The index name, plus size, overlap and prefix read back from a chunk_book.py name like chunks2000-o1-prefix."""
+    """The index name, plus size, overlap and prefix read back from a rag.chunk name like chunks2000-o1-prefix."""
     match = CHUNK_INDEX.fullmatch(index)
     if not match:
         return {"index": index}
@@ -65,7 +78,7 @@ def main(index: str) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("usage: python scripts/load_book.py chunks2000")
+        sys.exit("usage: python -m rag.store chunks2000")
     try:
         main(sys.argv[1])
     except psycopg.OperationalError as e:

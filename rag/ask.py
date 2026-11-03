@@ -3,8 +3,8 @@ import sys
 
 import psycopg
 
-import llm
-from answer import answer, pages_text
+from rag import llm
+from rag.answer import answer, pages_text
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Answer a question about a loaded book and show where it comes from.")

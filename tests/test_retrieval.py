@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-import llm
-from eval_search import evaluate, evaluate_db, top_rows
-from load_book import load
-from retrieval import retrieve
+from evaluation.search import evaluate, evaluate_db, top_rows
+from rag import llm
+from rag.retrieval import retrieve
+from rag.store import load
 
 MODEL = llm.EMBED_MODEL
 QUERY = np.zeros(1024, dtype=np.float32)

@@ -4,10 +4,9 @@ from pathlib import Path
 
 import psycopg
 
-import db
-import llm
-from answer import answer
-from eval_search import QUESTIONS_PATH, evidence_match, page_match
+from evaluation.search import QUESTIONS_PATH, evidence_match, page_match
+from rag import db, llm
+from rag.answer import answer
 
 OUT_PATH = Path(__file__).resolve().parents[1] / "eval" / "answers.json"
 

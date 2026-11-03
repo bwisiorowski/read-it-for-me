@@ -5,20 +5,20 @@ from pathlib import Path
 
 import numpy as np
 
-import llm
+from rag import llm
 
 EMB_DIR = Path(__file__).resolve().parents[1] / "data" / "emb"
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("usage: python scripts/build_index.py data/units/paragraphs.json")
+        sys.exit("usage: python -m rag.build_index data/units/chunks2000.json")
     path = Path(sys.argv[1])
     if not path.is_file():
         sys.exit(f"file not found: {path}")
     units = json.loads(path.read_text(encoding="utf-8"))
     start = time.perf_counter()
     try:
-        vectors = llm.embed([unit.get("embed_text", unit["text"]) for unit in units])  # chunk_book.py --prefix
+        vectors = llm.embed([unit.get("embed_text", unit["text"]) for unit in units])  # rag.chunk --prefix
     except llm.LLMError as e:
         sys.exit(str(e))
     EMB_DIR.mkdir(parents=True, exist_ok=True)

@@ -2,10 +2,9 @@ import psycopg
 import pytest
 import requests
 
-import answer as answer_module
-import db
-import llm
-from answer import NOT_IN_BOOK, REFUSALS, answer, page_name, page_names
+from rag import answer as answer_module
+from rag import db, llm
+from rag.answer import NOT_IN_BOOK, REFUSALS, answer, page_name, page_names
 
 EXCERPTS = [
     {"text": "“I have had no sleep—no sleep at all for six nights.”", "pages": [6, 7], "chapter": "CHAPTER I. INSOMNIA",
@@ -194,7 +193,7 @@ def services():
         pytest.skip("Ollama isn't reachable")
     if conn.execute("SELECT count(*) FROM books WHERE name = 'white_nights'").fetchone()[0] == 0:
         conn.close()
-        pytest.skip("load the books first: load_book.py chunks2000")
+        pytest.skip("load the books first: python -m rag.store chunks2000")
     yield conn
     conn.close()
 

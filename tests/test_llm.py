@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import requests
 
-import llm
+from rag import llm
 
 # what Ollama really returns (0.40.13)
 MODEL_NOT_FOUND = '{"error":{"message":"model \'x\' not found","type":"not_found_error","param":null,"code":null}}'

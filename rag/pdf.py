@@ -108,7 +108,7 @@ def print_report(data: dict) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        sys.exit("usage: python scripts/extract_pages.py file.pdf [file.pdf ...]")
+        sys.exit("usage: python -m rag.pdf file.pdf [file.pdf ...]")
     for arg in sys.argv[1:]:
         pdf_path = Path(arg)
         if not pdf_path.is_file():

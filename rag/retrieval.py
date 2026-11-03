@@ -1,7 +1,6 @@
 import psycopg
 
-import db
-import llm
+from rag import db, llm
 
 BOOK = "SELECT id, embed_model FROM books WHERE name = %s"
 NEAREST = """
@@ -22,10 +21,10 @@ def retrieve(question: str, book: str, k: int, conn: psycopg.Connection | None =
             return retrieve(question, book, k, conn)
     row = conn.execute(BOOK, (book,)).fetchone()
     if row is None:
-        raise ValueError(f"{book} isn't in the database: load it with load_book.py")
+        raise ValueError(f"{book} isn't in the database: load it with python -m rag.store")
     book_id, model = row
     if model != llm.EMBED_MODEL:
-        raise ValueError(f"{book} was embedded with {model}, not {llm.EMBED_MODEL}: reload it with load_book.py")
+        raise ValueError(f"{book} was embedded with {model}, not {llm.EMBED_MODEL}: reload it with python -m rag.store")
     query = llm.embed([question])[0]
     rows = conn.execute(NEAREST, {"query": query, "book_id": book_id, "k": k}).fetchall()
     return [{"text": text, "pages": pages, "chapter": chapter, "score": score} for text, pages, chapter, score in rows]

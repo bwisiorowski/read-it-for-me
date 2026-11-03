@@ -6,10 +6,9 @@ from pathlib import Path
 
 import psycopg
 
-import db
-import llm
-from chunk_book import sentence_cuts
-from retrieval import retrieve
+from rag import db, llm
+from rag.chunk import sentence_cuts
+from rag.retrieval import retrieve
 
 CLEAN_DIR = Path(__file__).resolve().parents[1] / "data" / "clean"
 NOT_IN_BOOK = "NOT_IN_BOOK"

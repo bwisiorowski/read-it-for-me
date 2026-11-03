@@ -1,6 +1,6 @@
 import pytest
 
-from chunk_book import chunk_units, same_text, split_text
+from rag.chunk import chapter_of, chunk_units, same_text, split_text
 
 
 def para(text):
@@ -13,6 +13,17 @@ def head(text):
 
 def page(i, *blocks, kind="body"):
     return {"page_index": i, "kind": kind, "blocks": list(blocks)}
+
+
+CHAPTERS = [{"title": "Chapter One", "page_index": 2}, {"title": "Chapter Two", "page_index": 4},
+            {"title": "Chapter Three", "page_index": 4}]
+
+
+def test_chapter_of_is_the_last_chapter_started_by_that_page():
+    assert chapter_of(1, CHAPTERS) is None
+    assert chapter_of(2, CHAPTERS) == "Chapter One"
+    assert chapter_of(3, CHAPTERS) == "Chapter One"
+    assert chapter_of(9, CHAPTERS) == "Chapter Three"  # two chapters start on idx 4: the later one
 
 
 def book(*pages):

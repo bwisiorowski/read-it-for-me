@@ -4,7 +4,7 @@ import psycopg
 import pytest
 from pgvector.psycopg import register_vector
 
-import db
+from rag import db
 
 
 @pytest.fixture

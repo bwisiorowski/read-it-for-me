@@ -6,13 +6,11 @@ from pathlib import Path
 import numpy as np
 import psycopg
 
-import db
-import llm
-from retrieval import retrieve
+from rag import db, llm
+from rag.retrieval import retrieve
+from rag.store import EMB_DIR, load_index
 
-ROOT = Path(__file__).resolve().parents[1]
-EMB_DIR = ROOT / "data" / "emb"
-QUESTIONS_PATH = ROOT / "eval" / "questions.json"
+QUESTIONS_PATH = Path(__file__).resolve().parents[1] / "eval" / "questions.json"
 KS = (1, 3, 10)
 EVIDENCE_KS = (1, 3, 5, 8, 10)  # 8 is answer.py's k
 COLUMNS = [("page", k) for k in KS] + [("evidence", k) for k in EVIDENCE_KS]
@@ -22,17 +20,6 @@ QUOTES = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "
 def normalize(text: str) -> str:
     """Straight quotes, single spaces, lower case: so a quote matches however its text was typeset."""
     return " ".join(text.translate(QUOTES).split()).lower()
-
-
-def load_index(path: Path, model: str) -> tuple[list[dict], np.ndarray]:
-    """Units and vectors of an index from build_index.py; refuses one built with another embedding model."""
-    index = json.loads(path.read_text(encoding="utf-8"))
-    if index["model"] != model:
-        raise ValueError(f"{path.stem} was built with {index['model']}, not {model}: rebuild it with build_index.py")
-    vectors = np.load(path.with_suffix(".npy"))
-    if len(vectors) != len(index["units"]):
-        raise ValueError(f"{path.stem} has {len(vectors)} vectors for {len(index['units'])} units: rebuild it")
-    return index["units"], vectors
 
 
 def top_rows(query: np.ndarray, vectors: np.ndarray, k: int) -> list[int]:
