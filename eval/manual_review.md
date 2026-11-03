@@ -7,38 +7,38 @@ Verdicts: **correct**, **partly** (right but incomplete, or one unsupported clai
 
 ## Per question
 
-| # | Question | Verdict | Notes |
-|---|----------|---------|-------|
-| 1 | Why is Nastenka pinned to her grandmother’s dress? | correct | Cites [1] once, at the end of two sentences. |
-| 2 | What did the lodger promise before leaving for Moscow? | correct | Copies the promise word for word from [1]; one citation after a five-sentence quote, so five warnings. |
-| 3 | When do they first agree to meet again? | wrong | Names an unrelated moment (“And so let us begin my history!”, [6]), then writes “Therefore, the answer is NOT_IN_BOOK.” as part of the answer, so the raw token reaches the user. [4] holds “I shall come here to-morrow”; the ten o’clock arrangement (idx 11-12) wasn’t retrieved. |
-| 4 | How does the narrator spend his evenings alone? | partly | Dinner he doesn’t notice and the empty, dark room, all in [1]; misses the dreaming of romances until dawn. |
-| 5 | How does the story end for the narrator? | refused: miss | No chunk from the last pages among the 8. |
-| 6 | Dlaczego Nastenka jest przypięta do sukni babci? | correct | In Polish, cites [1]. |
-| 7 | Where does the narrator first see Nastenka? | refused: miss | Page 7 not retrieved. |
-| 8 | What is the narrator holding when he rescues the girl? | correct | |
-| 9 | How old is Nastenka? | correct | |
-| 10 | Who is Fekla? | correct | “Fekla is our charwoman” keeps Nastenka’s first person. |
-| 11 | Whose novels does the lodger send Nastenka? | partly | Walter Scott only; Pushkin is in the same cited excerpt. |
-| 12 | Who does the narrator talk to, by his own account? | wrong | “Nastenka [1]…[8]”. The answer, “with no one”, is in [1] and [5]. Graded evidence_cited only because it cites all 8. |
-| 13 | What does Nastenka whisper when the narrator asks who the young man is? | correct | Quotes [1]. |
-| 14 | How long has the lodger been back when Nastenka tells her story? | correct | |
-| 15 | What is Nastenka’s surname? | refused: right | |
-| 16 | Why can’t Graham sleep? | refused: miss | All 8 chunks from pages 18-109; the chapter I insomnia talk wasn’t retrieved. |
-| 17 | Who is Ostrog? | partly | The Boss, raised the Labour Companies, raised the Sleeper against the Council: all in [3]/[4]. Misses “head of the Wind Vanes Control”, which is in [3]. Ends with a filler sentence; one block of six citations at the end. |
-| 18 | How long does Graham sleep? | wrong | “Many years [7][5][6]”: taken from Graham’s own question “Many years?” in [7]; [5] and [6] are about Ostrog. “Two hundred and three” not retrieved. page_cited passes only because [7] covers page 30. |
-| 19 | What is London like when he wakes? | refused: miss | Pages 41, 42, 72 not retrieved. |
-| 20 | What happens to Graham at the end? | refused: miss | Pages 258-259 not retrieved. |
-| 21 | Dlaczego Graham nie może spać? | refused: miss | Refusal in Polish. Same miss as 16. |
-| 22 | Who is Isbister? | correct | Cites 7 excerpts; only [1] says it. |
-| 23 | Who is Warming? | partly | Cousin ([1]), has charge of Graham’s property ([5]), an old man ([3]): true. “Had some influence in the Council” is in no excerpt. Misses “solicitor” (page 15 not retrieved). The warning is a false one: “E. Warming” was cut at the initial. |
-| 24 | Who is Helen Wotton? | correct | “A niece of Ostrog’s” is in [5], buried in a long answer. “The Wind-Vane Keeper’s gathering” and “beauty” come from [4], the one excerpt it doesn’t cite among its seven. |
-| 25 | How much of the world does Graham own when he wakes? | correct | |
-| 26 | What was Ostrog doing when they came to tell him Graham had arrived? | correct | |
-| 27 | What does the old man in the dark say happened to the real Sleeper? | correct | |
-| 28 | How many days is Graham kept prisoner after he wakes? | correct | |
-| 29 | How old does Graham work out he is? | wrong | “More than two hundred years [3]”: how long he slept, not his age (233). Page 61 not retrieved; it should have refused. |
-| 30 | What is Graham’s first name? | wrong | “Graham [1][7]”: the book never gives a first name. The cited excerpts only mention Graham. |
+| # | Question | Run 1 | Run 2 | Notes (run 1) |
+|---|----------|-------|-------|---------------|
+| 1 | Why is Nastenka pinned to her grandmother’s dress? | correct | correct | Cites [1] once, at the end of two sentences. |
+| 2 | What did the lodger promise before leaving for Moscow? | correct | partly | Copies the promise word for word from [1]; one citation after a five-sentence quote, so five warnings. |
+| 3 | When do they first agree to meet again? | wrong | wrong | Names an unrelated moment (“And so let us begin my history!”, [6]), then writes “Therefore, the answer is NOT_IN_BOOK.” as part of the answer, so the raw token reaches the user. [4] holds “I shall come here to-morrow”; the ten o’clock arrangement (idx 11-12) wasn’t retrieved. |
+| 4 | How does the narrator spend his evenings alone? | partly | wrong | Dinner he doesn’t notice and the empty, dark room, all in [1]; misses the dreaming of romances until dawn. |
+| 5 | How does the story end for the narrator? | refused: miss | wrong | No chunk from the last pages among the 8. |
+| 6 | Dlaczego Nastenka jest przypięta do sukni babci? | correct | correct | In Polish, cites [1]. |
+| 7 | Where does the narrator first see Nastenka? | refused: miss | wrong | Page 7 not retrieved. |
+| 8 | What is the narrator holding when he rescues the girl? | correct | correct | |
+| 9 | How old is Nastenka? | correct | correct | |
+| 10 | Who is Fekla? | correct | correct | “Fekla is our charwoman” keeps Nastenka’s first person. |
+| 11 | Whose novels does the lodger send Nastenka? | partly | partly | Walter Scott only; Pushkin is in the same cited excerpt. |
+| 12 | Who does the narrator talk to, by his own account? | wrong | wrong | “Nastenka [1]…[8]”. The answer, “with no one”, is in [1] and [5]. Graded evidence_cited only because it cites all 8. |
+| 13 | What does Nastenka whisper when the narrator asks who the young man is? | correct | correct | Quotes [1]. |
+| 14 | How long has the lodger been back when Nastenka tells her story? | correct | correct | |
+| 15 | What is Nastenka’s surname? | refused: right | refused: right | |
+| 16 | Why can’t Graham sleep? | refused: miss | refused: miss | All 8 chunks from pages 18-109; the chapter I insomnia talk wasn’t retrieved. |
+| 17 | Who is Ostrog? | partly | partly | The Boss, raised the Labour Companies, raised the Sleeper against the Council: all in [3]/[4]. Misses “head of the Wind Vanes Control”, which is in [3]. Ends with a filler sentence; one block of six citations at the end. |
+| 18 | How long does Graham sleep? | wrong | wrong | “Many years [7][5][6]”: taken from Graham’s own question “Many years?” in [7]; [5] and [6] are about Ostrog. “Two hundred and three” not retrieved. page_cited passes only because [7] covers page 30. |
+| 19 | What is London like when he wakes? | refused: miss | wrong | Pages 41, 42, 72 not retrieved. |
+| 20 | What happens to Graham at the end? | refused: miss | refused: miss | Pages 258-259 not retrieved. |
+| 21 | Dlaczego Graham nie może spać? | refused: miss | refused: miss | Refusal in Polish. Same miss as 16. |
+| 22 | Who is Isbister? | correct | correct | Cites 7 excerpts; only [1] says it. |
+| 23 | Who is Warming? | partly | partly | Cousin ([1]), has charge of Graham’s property ([5]), an old man ([3]): true. “Had some influence in the Council” is in no excerpt. Misses “solicitor” (page 15 not retrieved). The warning is a false one: “E. Warming” was cut at the initial. |
+| 24 | Who is Helen Wotton? | correct | correct | “A niece of Ostrog’s” is in [5], buried in a long answer. “The Wind-Vane Keeper’s gathering” and “beauty” come from [4], the one excerpt it doesn’t cite among its seven. |
+| 25 | How much of the world does Graham own when he wakes? | correct | correct | |
+| 26 | What was Ostrog doing when they came to tell him Graham had arrived? | correct | correct | |
+| 27 | What does the old man in the dark say happened to the real Sleeper? | correct | correct | |
+| 28 | How many days is Graham kept prisoner after he wakes? | correct | correct | |
+| 29 | How old does Graham work out he is? | wrong | wrong | “More than two hundred years [3]”: how long he slept, not his age (233). Page 61 not retrieved; it should have refused. |
+| 30 | What is Graham’s first name? | wrong | wrong | “Graham [1][7]”: the book never gives a first name. The cited excerpts only mention Graham. |
 
 ## Counts
 
@@ -76,7 +76,7 @@ Same retrieval (chunks2000, k=8). The model replied in JSON, `{in_book, sentence
 | sentences without a citation | 16 | 0 |
 | total time | 71 s | 92 s |
 
-Worse in run 2: #2 (half the promise), #4 (a passage about something else), and #5, #7, #19, which run 1 refused and run 2 answered from unrelated excerpts. #19, "What is London like when he wakes?", is answered with the book's last page. Nothing moved up a class. #22 now cites only [1], and #24 cites each of its five sentences. #30 is still "Graham".
+Each question's run 2 verdict is in the "Run 2" column of the per-question table. Worse in run 2: #2 (half the promise), #4 (a passage about something else), and #5, #7, #19, which run 1 refused and run 2 answered from unrelated excerpts. #19, "What is London like when he wakes?", is answered with the book's last page. Nothing moved up a class. #22 now cites only [1], and #24 cites each of its five sentences. #30 is still "Graham".
 
 - **Did the citations-at-the-end problem disappear?** Yes, by construction: each sentence carries its own cites. Partly because the answers got short: 23 of 26 are one sentence. Over-citation stays: #12 cites 5 excerpts, #17 cites 7.
 - **Did the hedges become refusals?** No. #18 is still "many years", now with a verbatim quote ("Many years," said the man with the red beard). #29 still gives how long he slept for his age. Refusals on retrieval misses fell from 6 to 3.

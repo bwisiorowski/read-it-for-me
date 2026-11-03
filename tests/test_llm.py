@@ -1,4 +1,5 @@
 import importlib
+import json
 import re
 
 import numpy as np
@@ -137,6 +138,13 @@ def test_generate_sends_system_temperature_and_max_tokens(posts):
                                             {"role": "user", "content": "Hello"}]
 
 
+def test_generate_asks_for_json_matching_a_schema(posts):
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    llm.generate("Is the sky blue?", schema=schema)
+    assert posts[0]["json"]["response_format"] == {"type": "json_schema",
+                                                   "json_schema": {"name": "reply", "schema": schema}}
+
+
 LONGEST_PROMPT = (llm.CHAT_CONTEXT - 1024) * llm.CHARS_PER_TOKEN
 
 
@@ -252,6 +260,9 @@ def test_real_ollama(ollama, monkeypatch):
     assert vectors.dtype == np.float32
     assert np.allclose(np.linalg.norm(vectors, axis=1), 1.0)
     assert "ok" in llm.generate("Reply with the single word: ok").lower()
+    schema = {"type": "object", "properties": {"colour": {"type": "string", "enum": ["teal", "ochre"]}},
+              "required": ["colour"]}
+    assert json.loads(llm.generate("What is 2 + 2? Answer in one sentence.", schema=schema))["colour"] in ("teal", "ochre")
     # past the limits of the plain models: they cut embeddings at 2048 tokens and prompts at 4096, without an error
     reply = llm.post("/embeddings", {"model": llm.EMBED_MODEL, "input": ["word " * 2400]})
     assert reply["usage"]["prompt_tokens"] > 2048

@@ -70,16 +70,22 @@ def embed(texts: list[str]) -> np.ndarray:
     return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)  # a zero vector stays zero
 
 
-def generate(prompt: str, system: str | None = None, temperature: float = 0.0, max_tokens: int = 1024) -> str:
-    """Return the chat model's reply to prompt, or raise an LLMError if the prompt or the answer would be cut."""
+def generate(prompt: str, system: str | None = None, temperature: float = 0.0, max_tokens: int = 1024,
+             schema: dict | None = None) -> str:
+    """Return the chat model's reply to prompt, or raise an LLMError if the prompt or the answer would be cut.
+
+    With a JSON schema, Ollama constrains the reply to JSON matching it.
+    """
     limit = (CHAT_CONTEXT - max_tokens) * CHARS_PER_TOKEN
     size = len(prompt) + len(system or "")
     if size > limit:
         raise LLMError(f"Prompt has {size} characters, over the limit of {limit} with max_tokens={max_tokens}")
     messages = [{"role": "system", "content": system}] if system else []
     messages.append({"role": "user", "content": prompt})
-    reply = post("/chat/completions", {"model": CHAT_MODEL, "messages": messages, "temperature": temperature,
-                                       "max_tokens": max_tokens})
+    payload = {"model": CHAT_MODEL, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+    if schema:
+        payload["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
+    reply = post("/chat/completions", payload)
     tokens = reply["usage"]["prompt_tokens"]
     if tokens == CUT_TOKENS:  # a real prompt of exactly this size is refused too: rare, and loud rather than silent
         raise LLMError(f"Ollama cut the prompt to {tokens} tokens: it doesn't fit the context of {CHAT_CONTEXT}")
