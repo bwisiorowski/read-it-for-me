@@ -52,7 +52,7 @@ def main() -> None:
                 print(f"{n:2}. ERROR {q['question']}: {e}")
                 continue
             rows.append({**row, "answer": result["answer"], "refused": result["refused"],
-                         "citations": result["citations"], "problems": result["problems"],
+                         "citations": result["citations"], "sentences": result["sentences"], "problems": result["problems"],
                          "checks": grade(q, result), "seconds": round(result["timing"]["total"], 1)})
             print(f"{n:2}. {'refused ' if result['refused'] else ''}{len(result['problems'])} problems  {q['question']}")
     OUT_PATH.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
