@@ -21,10 +21,11 @@ def retrieve(question: str, book: str, k: int, conn: psycopg.Connection | None =
             return retrieve(question, book, k, conn)
     row = conn.execute(BOOK, (book,)).fetchone()
     if row is None:
-        raise ValueError(f"{book} isn't in the database: load it with python -m rag.store")
+        raise ValueError(f"{book} isn't in the database: ingest its PDF with python -m rag ingest")
     book_id, model = row
     if model != llm.EMBED_MODEL:
-        raise ValueError(f"{book} was embedded with {model}, not {llm.EMBED_MODEL}: reload it with python -m rag.store")
+        raise ValueError(f"{book} was embedded with {model}, not {llm.EMBED_MODEL}: "
+                         "ingest its PDF again with python -m rag ingest")
     query = llm.embed([question])[0]
     rows = conn.execute(NEAREST, {"query": query, "book_id": book_id, "k": k}).fetchall()
     return [{"text": text, "pages": pages, "chapter": chapter, "score": score} for text, pages, chapter, score in rows]

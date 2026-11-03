@@ -1,12 +1,10 @@
 import json
 import statistics
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pymupdf
 
-OUT_DIR = Path(__file__).resolve().parents[1] / "data" / "raw"
 SCHEMA_VERSION = 2  # 2: pages have width, height and layout lines
 
 
@@ -105,17 +103,3 @@ def print_report(data: dict) -> None:
         if not same_chars(p):
             print(f"  WARNING: idx {p['page_index']}: text and lines have different characters")
 
-
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: python -m rag.pdf file.pdf [file.pdf ...]")
-    for arg in sys.argv[1:]:
-        pdf_path = Path(arg)
-        if not pdf_path.is_file():
-            print(f"skipped, file not found: {pdf_path}")
-            continue
-        data = extract_pages(pdf_path)
-        out_path = OUT_DIR / f"{pdf_path.stem}.json"  # same file name in two folders writes the same JSON
-        save_json(data, out_path)
-        print_report(data)
-        print(f"  saved to:         {out_path}")

@@ -1,10 +1,8 @@
 import json
 import re
-import sys
 from collections import Counter
 from pathlib import Path
 
-OUT_DIR = Path(__file__).resolve().parents[1] / "data" / "clean"
 SCHEMA_VERSION = 2  # raw JSON version this script reads
 CLEAN_SCHEMA_VERSION = 1  # clean JSON version this script writes: its own format, so not the raw number
 PAGE_NUMBER = re.compile(r"\d+|[ivxlcdm]+", re.IGNORECASE)  # 12, xiv
@@ -28,14 +26,18 @@ MIN_FULL_SHARE = 0.5  # if fewer lines reach the right edge, go by punctuation i
 SENTENCE_END = re.compile(r"[.?!…]\s*[”’\"')\]]*\s*$")  # went. “Who?” here. . . . ”
 
 
-def load_raw(path: Path) -> dict:
-    """Read a raw book JSON and refuse other schema versions."""
-    data = json.loads(path.read_text(encoding="utf-8"))
+def check_schema(data: dict) -> dict:
+    """The raw book, or a ValueError if it has another schema version."""
     # shortcut: a JSON file whose top level isn't an object crashes here with AttributeError, add a type check if other files land in data/raw
     version = data.get("schema_version")
     if version != SCHEMA_VERSION:
-        raise ValueError(f"schema_version {version}, expected {SCHEMA_VERSION}. Re-run python -m rag.pdf.")
+        raise ValueError(f"schema_version {version}, expected {SCHEMA_VERSION}. Re-run python -m rag ingest.")
     return data
+
+
+def load_raw(path: Path) -> dict:
+    """Read a raw book JSON and refuse other schema versions."""
+    return check_schema(json.loads(path.read_text(encoding="utf-8")))
 
 
 def chars(text: str) -> list[str]:
@@ -325,8 +327,17 @@ def clean_book(data: dict, stats: dict, kinds: list[str]) -> dict:
             "pages": pages}
 
 
-def print_summary(data: dict, stats: dict, kinds: list[str], clean: dict) -> None:
+def clean_raw(raw: dict) -> dict:
+    """The clean JSON of a raw book: furniture removed, pages classified, text split into blocks."""
+    data = remove_furniture(check_schema(raw))
+    stats = book_stats(data)
+    return clean_book(data, stats, classify_pages(data, stats))
+
+
+def print_summary(raw: dict, clean: dict) -> None:
     """Print the book stats, page kinds, chapters, tags and blocks, and check that cleaning keeps every character."""
+    data, stats = remove_furniture(raw), clean["stats"]  # the pages and stats clean_raw worked from
+    kinds = [page["kind"] for page in clean["pages"]]
     print(data["source"])
     indent = f"{stats['indent']} ({stats['indent_share']:.0%} of lines)" if stats["indent"] else "none"
     print(f"  {'body font:':13} size {stats['size']}, margin {stats['margin']}, indent {indent}, "
@@ -359,24 +370,3 @@ def print_summary(data: dict, stats: dict, kinds: list[str], clean: dict) -> Non
         if chars("".join(block["text"] for block in page["blocks"]) + "".join(page["removed"])) != chars(p["text"]):
             print(f"  WARNING: idx {p['page_index']}: cleaning changed the characters")
 
-
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: python -m rag.clean data/raw/book.json [more.json ...]")
-    for arg in sys.argv[1:]:
-        path = Path(arg)
-        if not path.is_file():
-            print(f"skipped, file not found: {path}")
-            continue
-        try:
-            data = remove_furniture(load_raw(path))
-            stats = book_stats(data)
-        except ValueError as e:  # also bad JSON or a non-text file passed by mistake
-            sys.exit(f"{path}: {e}")
-        kinds = classify_pages(data, stats)
-        clean = clean_book(data, stats, kinds)
-        print_summary(data, stats, kinds, clean)
-        out_path = OUT_DIR / f"{path.stem}.json"
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"  {'saved to:':13} {out_path}")

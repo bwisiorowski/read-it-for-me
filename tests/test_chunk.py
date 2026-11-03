@@ -1,6 +1,6 @@
 import pytest
 
-from rag.chunk import chapter_of, chunk_units, same_text, split_text
+from rag.chunk import DEFAULT_SIZE, chapter_of, chunk_units, same_text, split_text
 
 
 def para(text):
@@ -24,6 +24,11 @@ def test_chapter_of_is_the_last_chapter_started_by_that_page():
     assert chapter_of(2, CHAPTERS) == "Chapter One"
     assert chapter_of(3, CHAPTERS) == "Chapter One"
     assert chapter_of(9, CHAPTERS) == "Chapter Three"  # two chapters start on idx 4: the later one
+
+
+def test_the_default_size_is_2000():
+    assert DEFAULT_SIZE == 2000
+    assert chunk_units("a_novel", NOVEL) == chunk_units("a_novel", NOVEL, size=2000)
 
 
 def book(*pages):

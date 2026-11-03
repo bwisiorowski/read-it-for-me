@@ -1,12 +1,7 @@
-import argparse
-import json
 import re
-from collections import Counter
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-CLEAN_DIR = ROOT / "data" / "clean"
-OUT_DIR = ROOT / "data" / "units"
+# 2000 was the most even in both books; 3200 ties it but fits the Stage 5 budget worse and cites more pages
+DEFAULT_SIZE = 2000
 SENTENCE_END = re.compile(r"[.?!…][”’\"')\]]*\s+")  # went. “Who?” here. . . . ”
 
 
@@ -77,7 +72,8 @@ def group_items(items: list[dict], size: int, overlap: int) -> list[list[dict]]:
     return groups
 
 
-def chunk_units(book: str, data: dict, size: int, overlap: int = 0, title: str | None = None) -> list[dict]:
+def chunk_units(book: str, data: dict, size: int = DEFAULT_SIZE, overlap: int = 0,
+                title: str | None = None) -> list[dict]:
     """Chunks of one clean book in the units format, with embed_text = "title — chapter" + text if title is given."""
     units = []
     for n, group in enumerate(group_items(book_items(data, size), size, overlap)):
@@ -104,34 +100,3 @@ def same_text(data: dict, units: list[dict]) -> bool:
     blocks = [block["text"] for page in data["pages"] if page["kind"] == "body" for block in page["blocks"]]
     return squeeze(blocks) == squeeze(unit["text"] for unit in units)
 
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Chunk clean books into data/units/<name>.json.")
-    parser.add_argument("books", nargs="*", type=Path, help="clean book JSON files, default: all in data/clean")
-    # 2000 was the most even in both books; 3200 ties it but fits the Stage 5 budget worse and cites more pages
-    parser.add_argument("--size", type=int, default=2000, help="target chunk size in characters, default 2000")
-    parser.add_argument("--overlap", type=int, default=0, help="trailing paragraphs repeated in the next chunk")
-    parser.add_argument("--prefix", action="store_true", help="embed “<book title> — <chapter title>” before the text")
-    args = parser.parse_args()
-    if args.size < 1 or args.overlap < 0:
-        parser.error("--size must be at least 1 and --overlap at least 0")
-    name = f"chunks{args.size}" + (f"-o{args.overlap}" if args.overlap else "") + ("-prefix" if args.prefix else "")
-    units = []
-    for path in args.books or sorted(CLEAN_DIR.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        title = book_title(path.stem) if args.prefix else None
-        book = chunk_units(path.stem, data, args.size, args.overlap, title)
-        sizes = [len(unit["text"]) for unit in book]
-        split = sum(n > 1 for n in Counter((p, b) for unit in book for p, b in unit["blocks"]).values())
-        check = "not run with overlap" if args.overlap else "ok" if same_text(data, book) else "FAILED"
-        print(f"{path.stem}: {len(book)} chunks, {sum(sizes) // len(sizes)} characters on average, max {max(sizes)}, "
-              f"{split} blocks in more than one chunk, text check {check}")
-        units += book
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUT_DIR / f"{name}.json"
-    out_path.write_text(json.dumps(units, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"saved {len(units)} chunks to {out_path}")
-
-
-if __name__ == "__main__":
-    main()

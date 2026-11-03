@@ -1,11 +1,14 @@
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
-from rag.clean import (book_stats, chapter_starts, chars, classify_pages, clean_book, ends_mid_paragraph, is_blank,
-                         join_drop_cap, join_lines, join_wrapped_headings, load_raw, page_blocks, reading_order,
-                         remove_furniture, split_paragraphs, tag_line)
+from rag.clean import (book_stats, chapter_starts, chars, classify_pages, clean_book, clean_raw, ends_mid_paragraph,
+                       is_blank, join_drop_cap, join_lines, join_wrapped_headings, load_raw, page_blocks,
+                       print_summary, reading_order, remove_furniture, split_paragraphs, tag_line)
+
+WHITE_NIGHTS_RAW = Path(__file__).resolve().parents[1] / "data" / "raw" / "white_nights.json"
 
 BODY = "It was a wonderful night, such a night as is only possible"
 STATS = {"size": 14.4, "line_gap": 21.6, "margin": 36.0, "right_edge": 559.3, "full_share": 0.76}
@@ -530,3 +533,30 @@ def test_load_raw_rejects_old_schema(tmp_path):
     path.write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
     with pytest.raises(ValueError, match="schema_version 1"):
         load_raw(path)
+
+
+def test_clean_raw_rejects_old_schema():
+    with pytest.raises(ValueError, match="schema_version 1"):
+        clean_raw({"schema_version": 1, "pages": []})
+
+
+@pytest.fixture
+def white_nights_raw():
+    if not WHITE_NIGHTS_RAW.is_file():
+        pytest.skip("data/raw/white_nights.json isn't there")
+    return load_raw(WHITE_NIGHTS_RAW)
+
+
+def test_clean_raw_runs_every_cleaning_step(white_nights_raw):
+    data = remove_furniture(white_nights_raw)
+    stats = book_stats(data)
+    assert clean_raw(white_nights_raw) == clean_book(data, stats, classify_pages(data, stats))
+
+
+def test_print_summary_needs_only_the_raw_and_clean_book(white_nights_raw, capsys):
+    print_summary(white_nights_raw, clean_raw(white_nights_raw))
+    out = capsys.readouterr().out
+    assert out.startswith("white_nights.pdf\n")
+    for label in ("body font:", "furniture:", "body:", "chapters:", "blocks:", "continues:"):
+        assert label in out
+    assert "cleaning changed the characters" not in out

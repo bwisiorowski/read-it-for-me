@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS books (
     name text NOT NULL UNIQUE,          -- the clean file's name: white_nights
     title text NOT NULL,
     embed_model text NOT NULL,
-    chunk_settings jsonb NOT NULL       -- index name, and size, overlap and prefix for rag.chunk indexes
+    chunk_settings jsonb NOT NULL       -- how the chunks were made: index name, size, overlap, prefix
 );
 CREATE TABLE IF NOT EXISTS chunks (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     chunk_index integer NOT NULL,       -- order within the book
     chapter text,
     text text NOT NULL,
-    embed_text text,                    -- what was embedded when it isn't text (rag.chunk --prefix)
+    embed_text text,                    -- what was embedded when it isn't text (chunk_units with a title)
     pages integer[] NOT NULL,           -- page_index values
     blocks jsonb NOT NULL,              -- [[page_index, block index], ...]
     embedding vector(1024) NOT NULL,    -- bge-m3

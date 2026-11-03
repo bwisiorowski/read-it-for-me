@@ -3,9 +3,10 @@ import psycopg
 import pytest
 
 from rag import db
-from rag.store import book_title, chunk_settings, load
+from rag.store import book_title, load
 
 MODEL = "bge-m3-8k"
+SETTINGS = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
 
 
 def write_env(tmp_path, text):
@@ -47,22 +48,13 @@ def test_settings_need_user_password_and_database(tmp_path, no_postgres_env):
         db.settings(write_env(tmp_path, "POSTGRES_USER=rag\nPOSTGRES_DB=books\n"))
 
 
-@pytest.mark.parametrize("name, expected", [
-    ("chunks2000", {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}),
-    ("chunks2000-o1-prefix", {"index": "chunks2000-o1-prefix", "size": 2000, "overlap": 1, "prefix": True}),
-    ("pages", {"index": "pages"}),
-])
-def test_chunk_settings_come_from_the_index_name(name, expected):
-    assert chunk_settings(name) == expected
-
-
 def test_book_title_from_the_file_name():
     assert book_title("when_the_sleeper_wakes") == "When The Sleeper Wakes"
 
 
 def test_load_refuses_vectors_that_do_not_match_the_units():
     with pytest.raises(ValueError, match="3 vectors for 2 units"):
-        load(None, "chunks2000", [unit("a", 0, [4]), unit("a", 1, [5])], vectors(3), MODEL)
+        load(None, [unit("a", 0, [4]), unit("a", 1, [5])], vectors(3), MODEL, SETTINGS)
 
 
 def unit(book, n, pages, embed_text=None):
@@ -104,8 +96,8 @@ def test_load_writes_books_and_chunks(conn):
     units = [unit("a_novel", 0, [4]), unit("a_novel", 1, [4, 5], embed_text="A Novel — One\ntext 1"),
              unit("b_novel", 0, [7])]
     rows = vectors(3)
-    assert load(conn, "chunks2000", units, rows, MODEL) == {"a_novel": 2, "b_novel": 1}
-    settings = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
+    settings = {"index": "my index", "size": 123, "anything": [1, 2]}  # stored as given
+    assert load(conn, units, rows, MODEL, settings) == {"a_novel": 2, "b_novel": 1}
     assert conn.execute("SELECT name, title, embed_model, chunk_settings FROM books ORDER BY name").fetchall() == [
         ("a_novel", "A Novel", MODEL, settings), ("b_novel", "B Novel", MODEL, settings)]
     stored = chunk_rows(conn)
@@ -119,10 +111,10 @@ def test_load_writes_books_and_chunks(conn):
 
 @pytest.mark.db
 def test_reloading_a_book_replaces_its_rows(conn):
-    load(conn, "chunks2000", [unit("a_novel", 0, [4]), unit("a_novel", 1, [5]), unit("b_novel", 0, [7])], vectors(3),
-         MODEL)
+    load(conn, [unit("a_novel", 0, [4]), unit("a_novel", 1, [5]), unit("b_novel", 0, [7])], vectors(3), MODEL,
+         SETTINGS)
     ids = dict(conn.execute("SELECT name, id FROM books"))
-    load(conn, "chunks1000", [unit("a_novel", 0, [9])], vectors(1), MODEL)
+    load(conn, [unit("a_novel", 0, [9])], vectors(1), MODEL, {**SETTINGS, "index": "chunks1000", "size": 1000})
     assert [row[:2] + row[5:6] for row in chunk_rows(conn)] == [("a_novel", 0, [9]), ("b_novel", 0, [7])]
     assert dict(conn.execute("SELECT name, id FROM books")) == ids
     assert conn.execute("SELECT chunk_settings->>'index' FROM books WHERE name = 'a_novel'").fetchone()[0] == "chunks1000"
@@ -130,8 +122,9 @@ def test_reloading_a_book_replaces_its_rows(conn):
 
 @pytest.mark.db
 def test_a_failed_reload_keeps_the_old_rows(conn):
-    load(conn, "chunks2000", [unit("a_novel", 0, [4]), unit("a_novel", 1, [5])], vectors(2), MODEL)
+    load(conn, [unit("a_novel", 0, [4]), unit("a_novel", 1, [5])], vectors(2), MODEL, SETTINGS)
     with pytest.raises(psycopg.Error):  # 3 dimensions don't fit vector(1024)
-        load(conn, "chunks1000", [unit("a_novel", 0, [9]), unit("a_novel", 1, [9])], vectors(2, dim=3), MODEL)
+        load(conn, [unit("a_novel", 0, [9]), unit("a_novel", 1, [9])], vectors(2, dim=3), MODEL,
+             {**SETTINGS, "index": "chunks1000"})
     assert [row[5] for row in chunk_rows(conn)] == [[4], [5]]
     assert conn.execute("SELECT chunk_settings->>'index' FROM books").fetchone()[0] == "chunks2000"

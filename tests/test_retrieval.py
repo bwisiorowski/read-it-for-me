@@ -1,12 +1,13 @@
 import numpy as np
 import pytest
 
-from evaluation.search import evaluate, evaluate_db, top_rows
+from evaluation.search import evaluate_db, score
 from rag import llm
 from rag.retrieval import retrieve
 from rag.store import load
 
 MODEL = llm.EMBED_MODEL
+SETTINGS = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
 QUERY = np.zeros(1024, dtype=np.float32)
 QUERY[:2] = [0.6, 0.8]
 
@@ -27,9 +28,15 @@ UNITS = [unit("a_novel", "far away", 1), unit("a_novel", "close match", 2), unit
 VECTORS = np.array([vector(0, 0, 1), vector(0.6, 0.7), vector(0.6, 0.8), vector(0.6, 0.79), vector(0.6, 0.79)])
 
 
+def numpy_ranking(book: str) -> list[dict]:
+    """The reference: a book's units by dot product with QUERY, best first, a tie in row order (stable sort)."""
+    rows = [i for i, u in enumerate(UNITS) if u["book"] == book]
+    return [UNITS[rows[j]] for j in np.argsort(-(VECTORS[rows] @ QUERY), kind="stable")]
+
+
 @pytest.fixture
 def loaded(conn, monkeypatch):
-    load(conn, "chunks2000", UNITS, VECTORS, MODEL)
+    load(conn, UNITS, VECTORS, MODEL, SETTINGS)
     monkeypatch.setattr(llm, "embed", lambda texts: np.array([QUERY for _ in texts]))
     return conn
 
@@ -45,8 +52,7 @@ def test_retrieve_ranks_one_book_by_inner_product(loaded):
 
 @pytest.mark.db
 def test_retrieve_order_matches_numpy(loaded):
-    rows = [i for i, u in enumerate(UNITS) if u["book"] == "a_novel"]
-    expected = [UNITS[rows[j]]["text"] for j in top_rows(QUERY, VECTORS[rows], 10)]
+    expected = [u["text"] for u in numpy_ranking("a_novel")]
     assert [r["text"] for r in retrieve("any question", "a_novel", 10, loaded)] == expected
 
 
@@ -58,7 +64,7 @@ def test_retrieve_refuses_a_missing_book(loaded):
 
 @pytest.mark.db
 def test_retrieve_refuses_a_book_embedded_with_another_model(conn, monkeypatch):
-    load(conn, "chunks2000", UNITS[:2], VECTORS[:2], "bge-m3")
+    load(conn, UNITS[:2], VECTORS[:2], "bge-m3", SETTINGS)
     monkeypatch.setattr(llm, "embed", lambda texts: np.array([QUERY for _ in texts]))
     with pytest.raises(ValueError, match=f"embedded with bge-m3, not {MODEL}"):
         retrieve("any question", "a_novel", 3, conn)
@@ -69,7 +75,7 @@ def test_evaluate_db_gives_the_same_hits_as_numpy(loaded):
     questions = [{"book": "a_novel", "type": "fact", "question": "?", "answer": "", "pages": [5], "evidence": ["same as"]},
                  {"book": "a_novel", "type": "fact", "question": "?", "answer": "", "pages": [1], "evidence": ["far"]},
                  {"book": "b_novel", "type": "who", "question": "?", "answer": "", "pages": [3], "evidence": ["nope"]}]
-    from_numpy = evaluate(questions, UNITS, VECTORS, [QUERY] * 3)
+    from_numpy = [score(q, numpy_ranking(q["book"])[:10]) for q in questions]
     from_db = evaluate_db(questions, loaded)
     assert [(r["page"], r["evidence"]) for r in from_db] == [(r["page"], r["evidence"]) for r in from_numpy] == [
         (2, 2), (4, 4), (1, None)]

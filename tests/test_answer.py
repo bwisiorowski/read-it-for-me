@@ -193,7 +193,7 @@ def services():
         pytest.skip("Ollama isn't reachable")
     if conn.execute("SELECT count(*) FROM books WHERE name = 'white_nights'").fetchone()[0] == 0:
         conn.close()
-        pytest.skip("load the books first: python -m rag.store chunks2000")
+        pytest.skip("ingest the books first: python -m rag ingest data/pdfs/white_nights.pdf")
     yield conn
     conn.close()
 
