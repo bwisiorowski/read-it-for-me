@@ -5,7 +5,7 @@ import requests
 
 import judge as judge_module
 import llm
-from judge import judge
+from judge import SCHEMA, judge, supported
 
 
 @pytest.fixture
@@ -22,9 +22,9 @@ def fake(monkeypatch):
     return calls
 
 
-def grade(fake, verdict, reason="Because.", refused=False, answer="Nastenka is seventeen [1]."):
+def grade(fake, verdict, reason="Because.", answer="Nastenka is seventeen [1]."):
     fake["reply"] = json.dumps({"reason": reason, "verdict": verdict})
-    return judge("How old is Nastenka?", "Seventeen.", answer, refused)
+    return judge("How old is Nastenka?", "Seventeen.", answer, False)
 
 
 def test_judge_returns_the_verdict_and_reason(fake):
@@ -36,41 +36,51 @@ def test_the_prompt_has_the_question_expected_answer_and_answer(fake):
     prompt = fake["generate"]["prompt"]
     order = [prompt.index(part) for part in ("How old is Nastenka?", "Seventeen.", "Nastenka is seventeen [1].")]
     assert order == sorted(order)
-    assert "refused" not in prompt
 
 
-def test_a_refusal_is_said_in_the_prompt(fake):
-    grade(fake, "refused", refused=True, answer="The book does not say.")
-    assert "refused" in fake["generate"]["prompt"]
+def test_a_refusal_is_decided_in_code_without_the_model(fake):
+    result = judge("Where does he first see her?", "On the embankment.", "The book does not say.", True)
+    assert result["verdict"] == "refused" and result["reason"]
+    assert "generate" not in fake
 
 
 def test_the_rubric_is_in_the_system_prompt_and_the_call_is_deterministic(fake):
     grade(fake, "correct")
     call = fake["generate"]
     assert call["temperature"] == 0.0
-    for rule in ("key facts", "contradict", "off-topic", "hedge", "a refusal is correct", "any answer is wrong"):
+    rules = ("key facts", "contradict", "off-topic", "Extra details don't lower the verdict", "meaning, not wording",
+             "quoted", "synonym", "relationship", "not mentioned", "not specified", "Example", "any answer is wrong")
+    for rule in rules:
         assert rule in call["system"]
 
 
-@pytest.mark.parametrize("refused, verdicts", [(False, ["correct", "partly", "wrong"]), (True, ["correct", "refused"])])
-def test_the_schema_offers_only_the_verdicts_that_fit(fake, refused, verdicts):
-    grade(fake, verdicts[0], refused=refused)
-    schema = fake["generate"]["schema"]
-    assert schema["required"] == ["reason", "verdict"]  # the reason first, so the verdict follows from it
-    assert schema["properties"]["verdict"]["enum"] == verdicts
+def test_the_schema_asks_for_a_reason_then_one_of_three_verdicts(fake):
+    grade(fake, "correct")
+    assert fake["generate"]["schema"] == SCHEMA
+    assert SCHEMA["required"] == ["reason", "verdict"]  # the reason first, so the verdict follows from it
+    assert SCHEMA["properties"]["verdict"]["enum"] == ["correct", "partly", "wrong"]
 
 
 @pytest.mark.parametrize("reply", [
     "correct",
     '{"reason": "Because."}',
     '{"reason": "Because.", "verdict": "right"}',
-    '{"reason": "Because.", "verdict": "refused"}',  # not one of the verdicts for an answer
+    '{"reason": "Because.", "verdict": "refused"}',  # only code says refused
     '{"reason": 3, "verdict": "correct"}',
 ])
 def test_a_reply_that_isnt_a_verdict_raises(fake, reply):
     fake["reply"] = reply
     with pytest.raises(llm.LLMError, match="judge"):
         judge("How old is Nastenka?", "Seventeen.", "Nastenka is seventeen [1].", False)
+
+
+@pytest.mark.parametrize("checks, expected", [
+    ({"evidence_retrieved": True, "evidence_cited": True, "page_cited": True}, True),
+    ({"evidence_retrieved": True, "evidence_cited": False, "page_cited": True}, False),
+    ({"evidence_retrieved": False, "evidence_cited": False, "page_cited": True}, False),
+])
+def test_supported_needs_the_evidence_retrieved_and_cited(checks, expected):
+    assert supported(checks) is expected
 
 
 @pytest.fixture
@@ -82,16 +92,14 @@ def ollama():
 
 
 @pytest.mark.ollama
-@pytest.mark.parametrize("question, expected, answer, refused, verdict", [
-    ("How old is Nastenka?", "Seventeen.", "Nastenka is seventeen [1].", False, "correct"),
+@pytest.mark.parametrize("question, expected, answer, verdict", [
+    ("How old is Nastenka?", "Seventeen.", "Nastenka is seventeen [1].", "correct"),
     ("Whose novels does the lodger send Nastenka?", "Walter Scott’s, and later Pushkin too.",
-     "Walter Scott’s novels [2]", False, "partly"),
-    ("How long does Graham sleep?", "Two hundred and three years.", "Many years [7][5][6]", False, "wrong"),
-    ("What is Graham’s first name?", "The book never gives it.", "Graham [1][7]", False, "wrong"),
-    ("What is Nastenka’s surname?", "The book never gives it.", "The book does not say.", True, "correct"),
-    ("Where does the narrator first see Nastenka?",
-     "Leaning on the canal railing, as he walks home along the canal embankment after ten at night.",
-     "The book does not say.", True, "refused"),
-])  # answers from eval/answers_run1.json, verdicts from eval/manual_review.md
-def test_real_verdicts_on_clear_cases(ollama, question, expected, answer, refused, verdict):
-    assert judge_module.judge(question, expected, answer, refused)["verdict"] == verdict
+     "Walter Scott’s novels [2]", "partly"),
+    ("How long does Graham sleep?", "Two hundred and three years.", "Many years [7][5][6]", "wrong"),
+    ("What is Graham’s first name?", "The book never gives it.", "Graham [1][7]", "wrong"),
+    ("What was Ostrog doing when they came to tell him Graham had arrived?", "Preparing Graham’s double.",
+     "He was preparing Graham's double. [3]", "correct"),
+])  # answers from eval/answers_run1.json and answers_run2.json, verdicts from eval/manual_review.md
+def test_real_verdicts_on_clear_cases(ollama, question, expected, answer, verdict):
+    assert judge_module.judge(question, expected, answer, False)["verdict"] == verdict

@@ -50,6 +50,8 @@ Run 2 asked for JSON, `{in_book, sentences: [{text, cites, quote}]}`, enforced b
 
 So run 1's free-text approach stays, with the two bugs fixed.
 
+Correction (Stage 6, 2026-11-03): After separating correctness from support, run 2 is 11 correct, 8 partly, 6 wrong. #5 and #7 were relabeled from wrong to partly, with support = no; #1 and #6 from correct to partly, after seeing the judge. The conclusion (run 2 is worse) stands.
+
 ## k
 
 evid@5 = evid@8 = 18, evid@10 = 19 (only #18, at rank 9–10). The other 9 misses aren't in the top 10, so they need better ranking (Stage 7), not a larger k. k stays 8; k=5 vs 8 vs 10 is tested end to end on the Stage 6 scoreboard.
