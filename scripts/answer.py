@@ -26,7 +26,7 @@ SYSTEM = (
 )
 CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [2] or [1, 3]
 CITED_AFTER_STOP = re.compile(r"([.?!…][”’\"')]*)((?:\s*\[\d+(?:\s*,\s*\d+)*\])+)")  # long. [2] -> long [2].
-TITLE = re.compile(r"\b(?:Mr|Mrs|Dr|St)\.\s*$")  # shortcut: English titles only, add others as answers need them
+TITLE = re.compile(r"\b(?:Mr|Mrs|Dr|St|[A-Z])\.\s*$")  # shortcut: English titles and initials, add others as needed
 
 
 def page_name(page: dict) -> str:
@@ -69,7 +69,7 @@ def sentences(text: str) -> list[str]:
 
 def check(reply: str, excerpts: list[dict], names: dict[int, str], question: str) -> dict:
     """The reply's citations mapped to their excerpts' real pages, and what's wrong with them."""
-    if reply.rstrip(".") == NOT_IN_BOOK:
+    if NOT_IN_BOOK in reply:  # the model's verdict even after a hedge, and the raw marker never reaches the user
         refusal = REFUSALS["pl" if POLISH_LETTERS.search(question) else "en"]
         return {"answer": refusal, "refused": True, "citations": [], "problems": []}
     numbers = list(dict.fromkeys(int(n) for group in CITATION.findall(reply) for n in group.split(",")))

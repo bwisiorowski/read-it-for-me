@@ -63,9 +63,35 @@ Verdicts: **correct**, **partly** (right but incomplete, or one unsupported clai
 6. **Validator false alarms:** “E. Warming” is cut at the initial (23); a quote of several sentences with one citation gets one warning per sentence (2).
 7. **NOT_IN_BOOK inside an answer** (3) is not a refusal, by design, but the user then sees the raw token.
 
+## Run 2: structured output
+
+Same retrieval (chunks2000, k=8). The model replied in JSON, `{in_book, sentences: [{text, cites, quote}]}`, enforced by Ollama through `response_format` on `/v1`, with max_tokens 1000. Answers in `eval/answers_run2.json`.
+
+| Answerable (28) | Run 1 | Run 2 |
+|---|---|---|
+| correct | 14 | 13 |
+| partly right | 4 | 4 |
+| wrong | 4 | 8 |
+| refused, evidence not retrieved | 6 | 3 |
+| sentences without a citation | 16 | 0 |
+| total time | 71 s | 92 s |
+
+Worse in run 2: #2 (half the promise), #4 (a passage about something else), and #5, #7, #19, which run 1 refused and run 2 answered from unrelated excerpts. #19, "What is London like when he wakes?", is answered with the book's last page. Nothing moved up a class. #22 now cites only [1], and #24 cites each of its five sentences. #30 is still "Graham".
+
+- **Did the citations-at-the-end problem disappear?** Yes, by construction: each sentence carries its own cites. Partly because the answers got short: 23 of 26 are one sentence. Over-citation stays: #12 cites 5 excerpts, #17 cites 7.
+- **Did the hedges become refusals?** No. #18 is still "many years", now with a verbatim quote ("Many years," said the man with the red beard). #29 still gives how long he slept for his age. Refusals on retrieval misses fell from 6 to 3.
+- **Does the quote check flag #12 and #23?** No. Both quotes are verbatim in a cited excerpt: #12 quotes the narrator saying "Nastenka", #23 quotes "have charge of it", which supports half its sentence ("involved in the Council" is in no excerpt). The check proves a quote exists, not that it supports the sentence. It flagged 5 answers: #5 and #29 (guesses with stitched quotes, useful), #27 (right answer, quote joined across a line of dialogue), #11 and #25 (verbatim apart from quote marks, false alarms).
+- **Did answer quality drop?** Yes. Wrong answers doubled, mostly guesses where run 1 refused, and answers got shorter and less complete: #2 gives half the promise, #17 is just "Ostrog is the Boss.", #23 lost "cousin". Not tested: whether the prompt's one-sentence JSON example pushed the answers short.
+
+**Decision:** keep run 1's approach: free text, `NOT_IN_BOOK` and the per-sentence check. The structured-output code isn't kept. The two bugs are fixed:
+
+- **`NOT_IN_BOOK` anywhere in a reply now makes it a refusal,** so #3 refuses and the marker never shows.
+- **A single capital letter with a full stop doesn't end a sentence,** so "E. Warming" in #23 no longer gets a false warning.
+
+Both fixes were checked against run 1's saved replies. The 30 questions were not run again.
+
 ## Candidates for the next stage
 
 - Retrieval: try a larger k, or rewriting the question into a search query, for the 10 misses. Questions about the ending need something other than nearest chunks.
 - Citations: count an answer that cites more than half the excerpts as a problem; check that a cited excerpt shares words with the sentence that cites it.
 - Prompt: compare against the previous wording, which refused the first-name question.
-- Validator: don’t cut sentences after a single capital letter (initials); treat a reply that ends with NOT_IN_BOOK as a refusal, or strip the token.

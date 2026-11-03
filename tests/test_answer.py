@@ -85,6 +85,7 @@ def test_every_sentence_without_a_citation_is_a_problem(fake):
 @pytest.mark.parametrize("reply", [
     "He slept long. [2] Then he woke [1].",  # a citation after the full stop belongs to the sentence before it
     "Mr. Isbister found him [1].",  # Mr. doesn't end a sentence
+    "Graham asked if his cousin E. Warming had been wired [1].",  # nor does an initial
     "He slept:\n- six nights awake [1]\n- then two centuries [2]",
 ])
 def test_sentences_that_are_cited(fake, reply):
@@ -129,9 +130,12 @@ def test_the_refusal_comes_in_the_question_language(fake, question, sentence):
     assert sentence in REFUSALS.values()
 
 
-def test_an_answer_that_only_mentions_not_in_book_is_not_a_refusal(fake):
-    result = ask(fake, f"{NOT_IN_BOOK}, but he slept long [2].")
-    assert (result["refused"], result["problems"]) == (False, [])
+def test_an_answer_with_not_in_book_anywhere_is_a_refusal(fake):
+    reply = (f"They first agree to meet when she begins her story [1]. However, the time is not mentioned in the "
+             f"given excerpts. Therefore, the answer is {NOT_IN_BOOK}.")  # run 1, question 3
+    result = ask(fake, reply)
+    assert (result["answer"], result["refused"], result["citations"], result["problems"]) == (
+        "The book does not say.", True, [], [])
 
 
 def test_a_polish_question(fake):
