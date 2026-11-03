@@ -12,12 +12,17 @@ OUT_DIR = ROOT / "data" / "units"
 SENTENCE_END = re.compile(r"[.?!…][”’\"')\]]*\s+")  # went. “Who?” here. . . . ”
 
 
+def sentence_cuts(text: str) -> list[int]:
+    """Positions just after each sentence end: ., ?, ! or …, any closing quotes and spaces."""
+    # a sentence end needs a capital after it, so “Stay?” he asked and spaced ellipses stay whole
+    return [m.end() for m in SENTENCE_END.finditer(text) if text[m.end():].lstrip("“‘\"'([")[:1].isupper()]
+
+
 def split_text(text: str, size: int) -> list[str]:
     """Cut text into pieces of at most size characters at sentence ends, or at spaces inside a longer sentence."""
     if len(text) <= size:
         return [text]
-    # a sentence end needs a capital after it, so “Stay?” he asked and spaced ellipses stay whole
-    cuts = [m.end() for m in SENTENCE_END.finditer(text) if text[m.end():].lstrip("“‘\"'([")[:1].isupper()]
+    cuts = sentence_cuts(text)
     sentences = [text[a:b].strip() for a, b in zip([0, *cuts], [*cuts, len(text)])]
     words = [word for s in sentences if s for word in ([s] if len(s) <= size else s.split())]
     pieces = []

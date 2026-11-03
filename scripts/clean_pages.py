@@ -6,6 +6,7 @@ from pathlib import Path
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "data" / "clean"
 SCHEMA_VERSION = 2  # raw JSON version this script reads
+CLEAN_SCHEMA_VERSION = 1  # clean JSON version this script writes: its own format, so not the raw number
 PAGE_NUMBER = re.compile(r"\d+|[ivxlcdm]+", re.IGNORECASE)  # 12, xiv
 MIN_INDENT = 3.0  # an indent must be at least this far right of the margin
 INDENT_TOLERANCE = 2.0  # x distance that still counts as "at the indent"
@@ -315,11 +316,13 @@ def clean_book(data: dict, stats: dict, kinds: list[str]) -> dict:
         if kind == "body" and blocks:
             continues = blocks[0]["type"] == "paragraph" and last_line is not None and ends_mid_paragraph(last_line, stats)
             last_line = paragraphs[-1][-1] if blocks[-1]["type"] == "paragraph" else None
-        pages.append({"page_index": p["page_index"], "printed_page": p["printed_page"], "kind": kind,
+        pages.append({"page_index": p["page_index"], "page_label": p["page_label"], "printed_page": p["printed_page"],
+                      "kind": kind,
                       "continues_previous": continues, "blocks": blocks,
                       "removed": [line["text"] for line in p["removed"]]})
     chapters = [{"title": title, "page_index": i} for title, i in chapter_starts(data, stats)]
-    return {"source": data["source"], "stats": stats, "chapters": chapters, "pages": pages}
+    return {"schema_version": CLEAN_SCHEMA_VERSION, "source": data["source"], "stats": stats, "chapters": chapters,
+            "pages": pages}
 
 
 def print_summary(data: dict, stats: dict, kinds: list[str], clean: dict) -> None:

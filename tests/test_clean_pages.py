@@ -414,10 +414,10 @@ def test_clean_book_writes_book_and_page_fields():
         [heading("Chapter Three", y0=50.0), short("A new chapter, not a continuation.")],
     ])]
     book = clean(*pages, toc=[[1, "Chapter One", 2], [1, "Chapter Two", 5], [1, "Chapter Three", 6]])
-    assert (book["source"], book["stats"]) == ("a_novel.pdf", STATS)
+    assert (book["schema_version"], book["source"], book["stats"]) == (1, "a_novel.pdf", STATS)
     assert book["chapters"][0] == {"title": "Chapter One", "page_index": 1}
     assert book["pages"][1] == {
-        "page_index": 1, "printed_page": 2, "kind": "body", "continues_previous": False,
+        "page_index": 1, "page_label": "", "printed_page": 2, "kind": "body", "continues_previous": False,
         "blocks": [{"type": "heading", "text": "Chapter One"},
                    {"type": "paragraph", "text": "It was a long night and dear to-"}],
         "removed": ["2"],
