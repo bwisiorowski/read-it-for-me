@@ -60,10 +60,10 @@ def test_evaluate_searches_only_the_question_book():
 
 def test_hit_counts_by_page_and_evidence():
     results = [{"page": 1, "evidence": 1}, {"page": 2, "evidence": None}, {"page": None, "evidence": None},
-               {"page": 5, "evidence": 10}]
+               {"page": 5, "evidence": 10}, {"page": None, "evidence": 5}, {"page": 3, "evidence": 8}]
     counts = hit_counts(results)
-    assert [counts["page", k] for k in (1, 3, 10)] == [1, 2, 3]
-    assert [counts["evidence", k] for k in (1, 3, 10)] == [1, 1, 2]
+    assert [counts["page", k] for k in (1, 3, 10)] == [1, 3, 4]
+    assert [counts["evidence", k] for k in (1, 3, 5, 8, 10)] == [1, 1, 2, 3, 4]
 
 
 def write_index(tmp_path, model, rows=2):

@@ -45,5 +45,11 @@ Run 2 asked for JSON, `{in_book, sentences: [{text, cites, quote}]}`, enforced b
 - **Hedges:** Not turned into refusals. #18 still said "many years", with a verbatim quote. Refusals when retrieval missed fell from 6 to 3.
 - **Quote check:** It missed #12 and #23, whose quotes are verbatim but don't support the answer. It flagged 5 answers: two guesses, a right answer whose quote skipped words, and two false alarms caused by quote marks.
 - **Quality:** Worse. 13 correct and 8 wrong, against 14 and 4 in run 1.
+- **Code:** Kept on the branch `experiment/structured-output` (commit 299cecf, based on #14).
+- **Open question:** The prompt's one-sentence JSON example may be what made 23 of 26 answers a single sentence. Untested; check that first if structured output is ever revisited.
 
 So run 1's free-text approach stays, with the two bugs fixed.
+
+## k
+
+evid@5 = evid@8 = 18, evid@10 = 19 (only #18, at rank 9–10). The other 9 misses aren't in the top 10, so they need better ranking (Stage 7), not a larger k. k stays 8; k=5 vs 8 vs 10 is tested end to end on the Stage 6 scoreboard.

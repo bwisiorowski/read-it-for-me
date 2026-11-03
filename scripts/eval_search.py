@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 EMB_DIR = ROOT / "data" / "emb"
 QUESTIONS_PATH = ROOT / "eval" / "questions.json"
 KS = (1, 3, 10)
-COLUMNS = [(by, k) for by in ("page", "evidence") for k in KS]
+EVIDENCE_KS = (1, 3, 5, 8, 10)  # 8 is answer.py's k
+COLUMNS = [("page", k) for k in KS] + [("evidence", k) for k in EVIDENCE_KS]
 QUOTES = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'", "‚": "'"})
 
 
