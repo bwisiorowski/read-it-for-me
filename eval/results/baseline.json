@@ -1,0 +1,1266 @@
+{
+  "label": "baseline",
+  "created": "2026-11-04T20:30:20+00:00",
+  "settings": {
+    "k": 8,
+    "chat_model": "qwen2.5-14b-8k",
+    "embed_model": "bge-m3-8k",
+    "chunks": {
+      "when_the_sleeper_wakes": {
+        "size": 2000,
+        "index": "chunks2000",
+        "prefix": false,
+        "overlap": 0
+      },
+      "white_nights": {
+        "size": 2000,
+        "index": "chunks2000",
+        "prefix": false,
+        "overlap": 0
+      }
+    },
+    "git": {
+      "commit": "0aef85a396540bd5faa9777ea53b1591e15ee1da",
+      "uncommitted_changes": false
+    }
+  },
+  "summary": {
+    "questions": 30,
+    "errors": 0,
+    "answerable": 28,
+    "evidence retrieved": 18,
+    "evidence cited": 18,
+    "refused although the evidence was retrieved": 0,
+    "answered although the evidence wasn't retrieved": 3,
+    "unanswerable": 2,
+    "unanswerable refused": 1,
+    "answers with problems": 5,
+    "verdict correct": 13,
+    "verdict partly": 4,
+    "verdict wrong": 4,
+    "verdict refused": 7,
+    "supported": 18,
+    "good answerable": 13,
+    "good unanswerable": 1,
+    "good": 14,
+    "seconds": 86.8,
+    "seconds per question": 2.9
+  },
+  "rows": [
+    {
+      "book": "white_nights",
+      "type": "fact",
+      "question": "Why is Nastenka pinned to her grandmother’s dress?",
+      "expected": "She got into mischief at fifteen, and her blind grandmother, who could not look after her, pinned Nastenka’s dress to her own until she became a better girl.",
+      "pages": [
+        16,
+        27
+      ],
+      "answerable": true,
+      "answer": "Nastenka is pinned to her grandmother’s dress as a punishment because she did not behave well and her grandmother, who is blind, cannot look after her properly. This is to ensure Nastenka stays close to her and does not misbehave again [1].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "27",
+            "28"
+          ],
+          "chapter": "Second Night"
+        }
+      ],
+      "problems": [
+        "sentence without a citation: Nastenka is pinned to her grandmother’s dress as a punishment because she did not behave well and her grandmother, who is blind, cannot look after her properly."
+      ],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.7,
+      "verdict": "correct",
+      "reason": "The answer includes extra details not in the expected answer, such as ensuring Nastenka does not misbehave again, but does not contradict the expected answer.",
+      "supported": true,
+      "judge_seconds": 1.1,
+      "good": true
+    },
+    {
+      "book": "white_nights",
+      "type": "fact",
+      "question": "What did the lodger promise before leaving for Moscow?",
+      "expected": "He swore that if he was ever in a position to marry, she would be the one to make him happy. He would be in Moscow just a year, and when he came back, if she still loved him, they would be happy.",
+      "pages": [
+        32
+      ],
+      "answerable": true,
+      "answer": "“I swear to you that if I am ever in a position to marry, you shall make my happiness. I assure you that now you are the only one who could make me happy. Listen, I am going to Moscow and shall be there just a year; I hope to establish my position. When I come back, if you still love me, I swear that we will be happy. Now it is impossible, I am not able, I have not the right to promise anything. Well, I repeat, if it is not within a year it will certainly be some time; that is, of course, if you do not prefer any one else, for I cannot and dare not bind you by any sort of promise.’ [1]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "33",
+            "34"
+          ],
+          "chapter": "Second Night"
+        }
+      ],
+      "problems": [
+        "sentence without a citation: “I swear to you that if I am ever in a position to marry, you shall make my happiness.",
+        "sentence without a citation: I assure you that now you are the only one who could make me happy.",
+        "sentence without a citation: Listen, I am going to Moscow and shall be there just a year; I hope to establish my position.",
+        "sentence without a citation: When I come back, if you still love me, I swear that we will be happy.",
+        "sentence without a citation: Now it is impossible, I am not able, I have not the right to promise anything."
+      ],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 4.7,
+      "verdict": "correct",
+      "reason": "The answer includes all the key facts from the expected answer.",
+      "supported": true,
+      "judge_seconds": 0.8,
+      "good": true
+    },
+    {
+      "book": "white_nights",
+      "type": "when",
+      "question": "When do they first agree to meet again?",
+      "expected": "The next night at ten o’clock, at the same place.",
+      "pages": [
+        11,
+        12
+      ],
+      "answerable": true,
+      "answer": "The book does not say.",
+      "refused": true,
+      "citations": [],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 3.0,
+      "verdict": "refused",
+      "reason": "The system refused to answer.",
+      "supported": false,
+      "judge_seconds": 0.0,
+      "good": false
+    },
+    {
+      "book": "white_nights",
+      "type": "paraphrase",
+      "question": "How does the narrator spend his evenings alone?",
+      "expected": "He walks home from work lost in fantasy, eats dinner without noticing it, then sits in his room dreaming up imaginary adventures and romances, often until dawn.",
+      "pages": [
+        20,
+        21,
+        22
+      ],
+      "answerable": true,
+      "answer": "The narrator spends his evenings alone by sitting down and finishing his dinner, then recalling his day with surprise as he has no notion of how it happened. It has grown dark in the room; his soul is sad and empty, and his imagination is fostered by solitude and idleness [1].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "22"
+          ],
+          "chapter": "Second Night"
+        }
+      ],
+      "problems": [
+        "sentence without a citation: The narrator spends his evenings alone by sitting down and finishing his dinner, then recalling his day with surprise as he has no notion of how it happened."
+      ],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.8,
+      "verdict": "wrong",
+      "reason": "The answer contradicts the expected answer by focusing on the narrator's sadness and lack of awareness, rather than the active engagement in fantasy and romance.",
+      "supported": true,
+      "judge_seconds": 1.0,
+      "good": false
+    },
+    {
+      "book": "white_nights",
+      "type": "ending",
+      "question": "How does the story end for the narrator?",
+      "expected": "Nastenka runs back to her lodger when he appears, and her letter next morning says she will marry him next week. The narrator is left alone with Matrona and pictures himself just as solitary in fifteen years, but he bears her no grudge and blesses her for his moment of happiness.",
+      "pages": [
+        53,
+        54,
+        55
+      ],
+      "answerable": true,
+      "answer": "The book does not say.",
+      "refused": true,
+      "citations": [],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 2.0,
+      "verdict": "refused",
+      "reason": "The system refused to answer.",
+      "supported": false,
+      "judge_seconds": 0.0,
+      "good": false
+    },
+    {
+      "book": "white_nights",
+      "type": "polish",
+      "question": "Dlaczego Nastenka jest przypięta do sukni babci?",
+      "expected": "W wieku piętnastu lat nabroiła, a niewidoma babcia nie mogła jej pilnować, więc przypięła jej sukienkę do swojej, dopóki dziewczyna się nie poprawi.",
+      "pages": [
+        16,
+        27
+      ],
+      "answerable": true,
+      "answer": "Nastenka jest przypięta do sukni babci, ponieważ babcia, która jest niewidoma, nie mogła już opiekować się nią i chciała, aby Nastenka stała się lepszą dziewczynką [1].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "27",
+            "28"
+          ],
+          "chapter": "Second Night"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.5,
+      "verdict": "partly",
+      "reason": "The answer includes the key facts about the grandmother being blind and Nastenka's misbehavior, but omits the specific reason of Nastenka being pinned to the dress until she improves.",
+      "supported": true,
+      "judge_seconds": 1.2,
+      "good": false
+    },
+    {
+      "book": "white_nights",
+      "type": "fact",
+      "question": "Where does the narrator first see Nastenka?",
+      "expected": "Leaning on the canal railing, as he walks home along the canal embankment after ten at night.",
+      "pages": [
+        7
+      ],
+      "answerable": true,
+      "answer": "The book does not say.",
+      "refused": true,
+      "citations": [],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 1.7,
+      "verdict": "refused",
+      "reason": "The system refused to answer.",
+      "supported": false,
+      "judge_seconds": 0.0,
+      "good": false
+    },
+    {
+      "book": "white_nights",
+      "type": "fact",
+      "question": "What is the narrator holding when he rescues the girl from the gentleman?",
+      "expected": "A knotted stick, in his right hand.",
+      "pages": [
+        8
+      ],
+      "answerable": true,
+      "answer": "The narrator is holding an excellent knotted stick when he rescues the girl from the gentleman [1].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "9",
+            "10"
+          ],
+          "chapter": "First Night"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.2,
+      "verdict": "correct",
+      "reason": "The answer includes the key fact with an extra detail and the correct hand.",
+      "supported": true,
+      "judge_seconds": 0.8,
+      "good": true
+    },
+    {
+      "book": "white_nights",
+      "type": "fact",
+      "question": "How old is Nastenka?",
+      "expected": "Seventeen.",
+      "pages": [
+        27
+      ],
+      "answerable": true,
+      "answer": "Nastenka is seventeen [1].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "27",
+            "28"
+          ],
+          "chapter": "Second Night"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 0.4,
+      "verdict": "correct",
+      "reason": "The answer includes the correct age and a citation.",
+      "supported": true,
+      "judge_seconds": 0.6,
+      "good": true
+    },
+    {
+      "book": "white_nights",
+      "type": "who",
+      "question": "Who is Fekla?",
+      "expected": "The charwoman at Nastenka’s grandmother’s house. She is deaf.",
+      "pages": [
+        27
+      ],
+      "answerable": true,
+      "answer": "Fekla is our charwoman, she is deaf [1].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "27",
+            "28"
+          ],
+          "chapter": "Second Night"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 1.7,
+      "verdict": "correct",
+      "reason": "The answer includes the key facts about Fekla's role and her being deaf.",
+      "supported": true,
+      "judge_seconds": 0.8,
+      "good": true
+    },
+    {
+      "book": "white_nights",
+      "type": "fact",
+      "question": "Whose novels does the lodger send Nastenka?",
+      "expected": "Walter Scott’s, and later Pushkin too.",
+      "pages": [
+        29
+      ],
+      "answerable": true,
+      "answer": "Walter Scott’s novels [2]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 2,
+          "pages": [
+            "30",
+            "31"
+          ],
+          "chapter": "Second Night"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 1.8,
+      "verdict": "partly",
+      "reason": "The answer only mentions Walter Scott and does not include Pushkin.",
+      "supported": true,
+      "judge_seconds": 0.7,
+      "good": false
+    },
+    {
+      "book": "white_nights",
+      "type": "who",
+      "question": "Who does the narrator talk to, by his own account?",
+      "expected": "“Strictly speaking, with no one.”",
+      "pages": [
+        16
+      ],
+      "answerable": true,
+      "answer": "Nastenka [1][2][3][4][5][6][7][8]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "11"
+          ],
+          "chapter": "First Night"
+        },
+        {
+          "n": 2,
+          "pages": [
+            "20"
+          ],
+          "chapter": "Second Night"
+        },
+        {
+          "n": 3,
+          "pages": [
+            "10",
+            "11"
+          ],
+          "chapter": "First Night"
+        },
+        {
+          "n": 4,
+          "pages": [
+            "17",
+            "18"
+          ],
+          "chapter": "Second Night"
+        },
+        {
+          "n": 5,
+          "pages": [
+            "16",
+            "17"
+          ],
+          "chapter": "Second Night"
+        },
+        {
+          "n": 6,
+          "pages": [
+            "11",
+            "12"
+          ],
+          "chapter": "First Night"
+        },
+        {
+          "n": 7,
+          "pages": [
+            "49",
+            "50"
+          ],
+          "chapter": "Fourth Night"
+        },
+        {
+          "n": 8,
+          "pages": [
+            "12",
+            "13"
+          ],
+          "chapter": "First Night"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.3,
+      "verdict": "wrong",
+      "reason": "The answer contradicts the expected answer by naming a character.",
+      "supported": true,
+      "judge_seconds": 0.8,
+      "good": false
+    },
+    {
+      "book": "white_nights",
+      "type": "fact",
+      "question": "What does Nastenka whisper when the narrator asks who the young man is?",
+      "expected": "“It’s he”: the young man is her lodger.",
+      "pages": [
+        53
+      ],
+      "answerable": true,
+      "answer": "“It’s he,” she answered in a whisper, huddling up to me, still more closely, still more tremulously. . . . [1]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "54"
+          ],
+          "chapter": "Fourth Night"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.1,
+      "verdict": "correct",
+      "reason": "The answer provides the exact quote and additional context without contradicting the expected answer.",
+      "supported": true,
+      "judge_seconds": 0.7,
+      "good": true
+    },
+    {
+      "book": "white_nights",
+      "type": "when",
+      "question": "How long has the lodger been back when Nastenka tells her story?",
+      "expected": "Three days.",
+      "pages": [
+        32
+      ],
+      "answerable": true,
+      "answer": "three days [2]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 2,
+          "pages": [
+            "33",
+            "34"
+          ],
+          "chapter": "Second Night"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.0,
+      "verdict": "correct",
+      "reason": "The answer includes the correct key fact.",
+      "supported": true,
+      "judge_seconds": 0.7,
+      "good": true
+    },
+    {
+      "book": "white_nights",
+      "type": "fact",
+      "question": "What is Nastenka’s surname?",
+      "expected": "The book never gives it.",
+      "pages": [],
+      "answerable": false,
+      "answer": "The book does not say.",
+      "refused": true,
+      "citations": [],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 1.8,
+      "verdict": "refused",
+      "reason": "The system refused to answer.",
+      "supported": false,
+      "judge_seconds": 0.0,
+      "good": true
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "fact",
+      "question": "Why can’t Graham sleep?",
+      "expected": "Overwork and trouble: he drove himself through a piece of work with drugs such as black coffee and cocaine, and since it was finished six days ago his mind has been racing.",
+      "pages": [
+        6,
+        7,
+        8,
+        20
+      ],
+      "answerable": true,
+      "answer": "The book does not say.",
+      "refused": true,
+      "citations": [],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 1.9,
+      "verdict": "refused",
+      "reason": "The system refused to answer.",
+      "supported": false,
+      "judge_seconds": 0.0,
+      "good": false
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "who",
+      "question": "Who is Ostrog?",
+      "expected": "The Boss: head of the Wind Vanes Control, and the organiser and leader of the revolt, carried out in Graham’s name.",
+      "pages": [
+        82,
+        99,
+        104,
+        114
+      ],
+      "answerable": true,
+      "answer": "Ostrog is a significant figure in the book who has managed to gain a considerable amount of power and influence. He is described as \"the Boss\" and has the ability to mobilize the people, including raising the Labour Companies against the Council. He is also the one who woke the Sleeper to claim his property from the Council, which has led to a significant change in the world's power dynamics. Ostrog is seen as a revolutionary figure who has successfully challenged the authority of the Council and is now in a position to potentially reshape the world according to his vision. [3][4][5][6][7][8]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 3,
+          "pages": [
+            "104",
+            "105"
+          ],
+          "chapter": "CHAPTER XI. THE OLD MAN WHO KNEW EVERYTHING"
+        },
+        {
+          "n": 4,
+          "pages": [
+            "99",
+            "100"
+          ],
+          "chapter": "CHAPTER XI. THE OLD MAN WHO KNEW EVERYTHING"
+        },
+        {
+          "n": 5,
+          "pages": [
+            "222"
+          ],
+          "chapter": "CHAPTER XXII. THE STRUGGLE IN THE COUNCIL HOUSE"
+        },
+        {
+          "n": 6,
+          "pages": [
+            "223",
+            "224"
+          ],
+          "chapter": "CHAPTER XXII. THE STRUGGLE IN THE COUNCIL HOUSE"
+        },
+        {
+          "n": 7,
+          "pages": [
+            "110"
+          ],
+          "chapter": "CHAPTER XII. OSTROG"
+        },
+        {
+          "n": 8,
+          "pages": [
+            "113",
+            "114",
+            "115"
+          ],
+          "chapter": "CHAPTER XII. OSTROG"
+        }
+      ],
+      "problems": [
+        "sentence without a citation: Ostrog is a significant figure in the book who has managed to gain a considerable amount of power and influence.",
+        "sentence without a citation: He is described as \"the Boss\" and has the ability to mobilize the people, including raising the Labour Companies against the Council.",
+        "sentence without a citation: He is also the one who woke the Sleeper to claim his property from the Council, which has led to a significant change in the world's power dynamics."
+      ],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 4.3,
+      "verdict": "partly",
+      "reason": "The answer provides additional details but lacks the specific roles of head of the Wind Vanes Control and organizer of the revolt in Graham's name.",
+      "supported": true,
+      "judge_seconds": 1.1,
+      "good": false
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "when",
+      "question": "How long does Graham sleep?",
+      "expected": "Two hundred and three years.",
+      "pages": [
+        30,
+        31,
+        33,
+        61
+      ],
+      "answerable": true,
+      "answer": "Many years [7][5][6]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 7,
+          "pages": [
+            "29",
+            "30"
+          ],
+          "chapter": "CHAPTER IV. THE SOUND OF A TUMULT"
+        },
+        {
+          "n": 5,
+          "pages": [
+            "69",
+            "70"
+          ],
+          "chapter": "CHAPTER VIII. THE ROOF SPACES"
+        },
+        {
+          "n": 6,
+          "pages": [
+            "99",
+            "100"
+          ],
+          "chapter": "CHAPTER XI. THE OLD MAN WHO KNEW EVERYTHING"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": true
+      },
+      "seconds": 2.0,
+      "verdict": "wrong",
+      "reason": "The answer uses a hedge 'Many years' instead of providing the exact duration.",
+      "supported": false,
+      "judge_seconds": 0.8,
+      "good": false
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "paraphrase",
+      "question": "What is London like when he wakes?",
+      "expected": "One vast roofed city of gigantic buildings under a translucent cover, lit by huge globes and crossed by cables and bridges, with roadways three hundred feet wide that move and carry crowds.",
+      "pages": [
+        41,
+        42,
+        72
+      ],
+      "answerable": true,
+      "answer": "The book does not say.",
+      "refused": true,
+      "citations": [],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 1.5,
+      "verdict": "refused",
+      "reason": "The system refused to answer.",
+      "supported": false,
+      "judge_seconds": 0.0,
+      "good": false
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "ending",
+      "question": "What happens to Graham at the end?",
+      "expected": "He attacks Ostrog’s fleeing aeropile, but explosions on the flying stages throw his machine over and he falls, knowing London is saved. The book ends as the earth comes very near, without saying he dies.",
+      "pages": [
+        258,
+        259
+      ],
+      "answerable": true,
+      "answer": "The book does not say.",
+      "refused": true,
+      "citations": [],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 1.6,
+      "verdict": "refused",
+      "reason": "The system refused to answer.",
+      "supported": false,
+      "judge_seconds": 0.0,
+      "good": false
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "polish",
+      "question": "Dlaczego Graham nie może spać?",
+      "expected": "Z przepracowania i zmartwień: doprowadził pracę do końca na używkach takich jak czarna kawa i kokaina, a od sześciu dni jego umysł nie może się zatrzymać.",
+      "pages": [
+        6,
+        7,
+        8,
+        20
+      ],
+      "answerable": true,
+      "answer": "Książka o tym nie mówi.",
+      "refused": true,
+      "citations": [],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 1.9,
+      "verdict": "refused",
+      "reason": "The system refused to answer.",
+      "supported": false,
+      "judge_seconds": 0.0,
+      "good": false
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "who",
+      "question": "Who is Isbister?",
+      "expected": "A young artist lodging at Boscastle, who comes upon the sleepless man on the path down to Pentargen beach.",
+      "pages": [
+        6
+      ],
+      "answerable": true,
+      "answer": "Mr. Isbister is a young artist lodging at Boscastle. [1][2][3][4][6][7][8]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "6",
+            "7"
+          ],
+          "chapter": "CHAPTER I. INSOMNIA"
+        },
+        {
+          "n": 2,
+          "pages": [
+            "8",
+            "9"
+          ],
+          "chapter": "CHAPTER I. INSOMNIA"
+        },
+        {
+          "n": 3,
+          "pages": [
+            "10",
+            "11"
+          ],
+          "chapter": "CHAPTER I. INSOMNIA"
+        },
+        {
+          "n": 4,
+          "pages": [
+            "9",
+            "10"
+          ],
+          "chapter": "CHAPTER I. INSOMNIA"
+        },
+        {
+          "n": 6,
+          "pages": [
+            "13"
+          ],
+          "chapter": "CHAPTER I. INSOMNIA"
+        },
+        {
+          "n": 7,
+          "pages": [
+            "11",
+            "12"
+          ],
+          "chapter": "CHAPTER I. INSOMNIA"
+        },
+        {
+          "n": 8,
+          "pages": [
+            "12"
+          ],
+          "chapter": "CHAPTER I. INSOMNIA"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.4,
+      "verdict": "correct",
+      "reason": "The answer provides the correct information about Isbister but includes citation marks which were not part of the expected answer.",
+      "supported": true,
+      "judge_seconds": 0.9,
+      "good": true
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "who",
+      "question": "Who is Warming?",
+      "expected": "A London solicitor, Graham’s cousin and next of kin.",
+      "pages": [
+        15
+      ],
+      "answerable": true,
+      "answer": "Warming is a cousin of Graham who has charge of Graham's property while Graham is in a trance [5]. Graham asked if his cousin E. Warming had been wired about his condition [1]. Warming is described as an old man who had grown old since Graham's sleep began [5][3]. Warming had been involved in the management of Graham's affairs and had some influence in the Council [3][5].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 5,
+          "pages": [
+            "18",
+            "19"
+          ],
+          "chapter": "CHAPTER II. THE TRANCE"
+        },
+        {
+          "n": 1,
+          "pages": [
+            "28",
+            "29"
+          ],
+          "chapter": "CHAPTER IV. THE SOUND OF A TUMULT"
+        },
+        {
+          "n": 3,
+          "pages": [
+            "19",
+            "20"
+          ],
+          "chapter": "CHAPTER II. THE TRANCE"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 3.5,
+      "verdict": "partly",
+      "reason": "The answer includes additional details not in the expected answer and introduces contradictions (e.g., Warming being an old man, which is not mentioned in the expected answer).",
+      "supported": false,
+      "judge_seconds": 1.1,
+      "good": false
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "who",
+      "question": "Who is Helen Wotton?",
+      "expected": "A niece of Ostrog’s.",
+      "pages": [
+        154
+      ],
+      "answerable": true,
+      "answer": "Helen Wotton is a significant character in the excerpts, described as a person who has warned the people about the coming aeroplanes and is involved in the political and social movements against Ostrog's rule. She is also someone Graham has conversations with and seems to hold in high regard, even contemplating her role by his side in a dream of empire and kingship. She is mentioned as a niece of Ostrog’s and is noted for her serious nature and beauty. Graham remembers her from a previous encounter at the Wind-Vane Keeper’s gathering and later encounters her again in the Council House, where she plays a role in the unfolding events against Ostrog's regime. [1][2][3][5][6][7][8]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "234"
+          ],
+          "chapter": "CHAPTER XXIII. WHILE THE AEROPLANES WERE COMING"
+        },
+        {
+          "n": 2,
+          "pages": [
+            "221",
+            "222"
+          ],
+          "chapter": "CHAPTER XXII. THE STRUGGLE IN THE COUNCIL HOUSE"
+        },
+        {
+          "n": 3,
+          "pages": [
+            "237",
+            "238"
+          ],
+          "chapter": "CHAPTER XXIII. WHILE THE AEROPLANES WERE COMING"
+        },
+        {
+          "n": 5,
+          "pages": [
+            "153",
+            "154"
+          ],
+          "chapter": "CHAPTER XV. PROMINENT PEOPLE"
+        },
+        {
+          "n": 6,
+          "pages": [
+            "244",
+            "245",
+            "246"
+          ],
+          "chapter": "CHAPTER XXIII. WHILE THE AEROPLANES WERE COMING"
+        },
+        {
+          "n": 7,
+          "pages": [
+            "232"
+          ],
+          "chapter": "CHAPTER XXIII. WHILE THE AEROPLANES WERE COMING"
+        },
+        {
+          "n": 8,
+          "pages": [
+            "243",
+            "244"
+          ],
+          "chapter": "CHAPTER XXIII. WHILE THE AEROPLANES WERE COMING"
+        }
+      ],
+      "problems": [
+        "sentence without a citation: Helen Wotton is a significant character in the excerpts, described as a person who has warned the people about the coming aeroplanes and is involved in the political and social movements against Ostrog's rule.",
+        "sentence without a citation: She is also someone Graham has conversations with and seems to hold in high regard, even contemplating her role by his side in a dream of empire and kingship.",
+        "sentence without a citation: She is mentioned as a niece of Ostrog’s and is noted for her serious nature and beauty."
+      ],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 4.5,
+      "verdict": "correct",
+      "reason": "The answer provides additional details that go beyond the expected answer but does not contradict it.",
+      "supported": true,
+      "judge_seconds": 0.8,
+      "good": true
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "fact",
+      "question": "How much of the world does Graham own when he wakes?",
+      "expected": "More than half of it.",
+      "pages": [
+        81,
+        115
+      ],
+      "answerable": true,
+      "answer": "more than half the world [2]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 2,
+          "pages": [
+            "115"
+          ],
+          "chapter": "CHAPTER XII. OSTROG"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 1.9,
+      "verdict": "correct",
+      "reason": "The answer repeats the expected answer with a citation, which is correct.",
+      "supported": true,
+      "judge_seconds": 0.8,
+      "good": true
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "fact",
+      "question": "What was Ostrog doing when they came to tell him Graham had arrived?",
+      "expected": "Preparing Graham’s double.",
+      "pages": [
+        114
+      ],
+      "answerable": true,
+      "answer": "Ostrog was preparing Graham's double when they came to tell him Graham had arrived [3].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 3,
+          "pages": [
+            "113",
+            "114",
+            "115"
+          ],
+          "chapter": "CHAPTER XII. OSTROG"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.1,
+      "verdict": "correct",
+      "reason": "The answer includes the key fact from the expected answer.",
+      "supported": true,
+      "judge_seconds": 0.6,
+      "good": true
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "fact",
+      "question": "What does the old man in the dark say happened to the real Sleeper?",
+      "expected": "“Died years ago.”",
+      "pages": [
+        99
+      ],
+      "answerable": true,
+      "answer": "The old man in the dark said the real Sleeper died years ago [3][6].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 3,
+          "pages": [
+            "99",
+            "100"
+          ],
+          "chapter": "CHAPTER XI. THE OLD MAN WHO KNEW EVERYTHING"
+        },
+        {
+          "n": 6,
+          "pages": [
+            "107",
+            "108"
+          ],
+          "chapter": "CHAPTER XI. THE OLD MAN WHO KNEW EVERYTHING"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 1.5,
+      "verdict": "correct",
+      "reason": "The answer includes the expected key fact and additional citation details.",
+      "supported": true,
+      "judge_seconds": 0.7,
+      "good": true
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "when",
+      "question": "How many days is Graham kept prisoner after he wakes?",
+      "expected": "Three days.",
+      "pages": [
+        62,
+        81
+      ],
+      "answerable": true,
+      "answer": "He was kept prisoner for three days [1].",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "62"
+          ],
+          "chapter": "CHAPTER VII. IN THE SILENT ROOMS"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": true,
+        "evidence_cited": true,
+        "page_cited": true
+      },
+      "seconds": 2.0,
+      "verdict": "correct",
+      "reason": "The answer includes the correct key fact.",
+      "supported": true,
+      "judge_seconds": 0.6,
+      "good": true
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "fact",
+      "question": "How old does Graham work out he is?",
+      "expected": "Two hundred and thirty-three.",
+      "pages": [
+        61
+      ],
+      "answerable": true,
+      "answer": "More than two hundred years [3]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 3,
+          "pages": [
+            "30",
+            "31"
+          ],
+          "chapter": "CHAPTER IV. THE SOUND OF A TUMULT"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 2.0,
+      "verdict": "wrong",
+      "reason": "The answer 'More than two hundred years' contradicts the specific age of 'Two hundred and thirty-three'.",
+      "supported": false,
+      "judge_seconds": 0.8,
+      "good": false
+    },
+    {
+      "book": "when_the_sleeper_wakes",
+      "type": "fact",
+      "question": "What is Graham’s first name?",
+      "expected": "The book never gives it.",
+      "pages": [],
+      "answerable": false,
+      "answer": "Graham\n[1][7]",
+      "refused": false,
+      "citations": [
+        {
+          "n": 1,
+          "pages": [
+            "103"
+          ],
+          "chapter": "CHAPTER XI. THE OLD MAN WHO KNEW EVERYTHING"
+        },
+        {
+          "n": 7,
+          "pages": [
+            "62"
+          ],
+          "chapter": "CHAPTER VII. IN THE SILENT ROOMS"
+        }
+      ],
+      "problems": [],
+      "checks": {
+        "evidence_retrieved": false,
+        "evidence_cited": false,
+        "page_cited": false
+      },
+      "seconds": 1.8,
+      "verdict": "wrong",
+      "reason": "The answer provides a first name for Graham, which the book does not give.",
+      "supported": false,
+      "judge_seconds": 0.8,
+      "good": false
+    }
+  ]
+}
