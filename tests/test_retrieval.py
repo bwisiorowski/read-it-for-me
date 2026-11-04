@@ -3,7 +3,7 @@ import pytest
 
 from evaluation.search import evaluate_db, score
 from rag import llm, retrieval
-from rag.retrieval import fuse, retrieve
+from rag.retrieval import fuse, retrieve, union
 from rag.store import load
 
 MODEL = llm.EMBED_MODEL
@@ -133,3 +133,43 @@ def test_the_keyword_index_is_built_once_per_book_and_chunk_count(loaded, monkey
     load(loaded, UNITS[:2], VECTORS[:2], MODEL, SETTINGS)  # a_novel again, now with 2 chunks
     retrieve("far", "a_novel", 3, loaded, mode="keyword")
     assert built == [4, 2]
+
+
+def test_weighted_fusion_keeps_a_keyword_only_chunk_below_a_top_vector_hit():
+    fused = fuse([[1, 2, 3], [9, 3]], weights=(retrieval.W_VECTOR, retrieval.W_KEYWORD))
+    assert [i for i, _ in fused] == [3, 1, 2, 9]  # 3 is in both lists; 9, keyword-only, comes last
+    assert dict(fused)[9] == pytest.approx(0.5 / 61) and dict(fused)[3] == pytest.approx(1 / 63 + 0.5 / 62)
+
+
+def test_fusion_without_weights_weighs_every_list_1():
+    assert fuse([[1, 2], [2]]) == fuse([[1, 2], [2]], weights=(1.0, 1.0))
+
+
+@pytest.mark.parametrize("vector, keyword, k, expected", [
+    ([1, 2, 3, 4, 5], [3, 9, 8, 7], 5, ([1, 2, 3], [9, 8])),  # the vector top k - 2, then new keyword chunks
+    ([1, 2, 3, 4, 5], [1, 2], 5, ([1, 2, 3, 4, 5], [])),  # nothing new: the vector list fills the rest
+    ([1, 2, 3, 4, 5], [2, 9], 5, ([1, 2, 3, 4], [9])),
+    ([1, 2, 3, 4, 5], [4], 5, ([1, 2, 3, 5], [4])),  # vector's 4th, found by keyword too, joins the keyword part
+    ([1, 2], [3], 5, ([1, 2], [3])),  # a book with fewer chunks than k
+    ([1, 2, 3], [9, 8, 7], 2, ([], [9, 8])),  # never more than k
+])
+def test_union_keeps_the_vector_top_and_adds_new_keyword_chunks(vector, keyword, k, expected):
+    assert union(vector, keyword, k) == expected
+    assert sum(map(len, union(vector, keyword, k))) <= k
+
+
+@pytest.mark.db
+def test_weighted_mode(loaded):
+    # vector: closest, same as closest, close match, far away; keyword: far away
+    results = retrieve("far", "a_novel", 3, loaded, mode="weighted")
+    assert [r["text"] for r in results] == ["far away", "closest", "same as closest"]
+    assert [r["score"] for r in results] == pytest.approx([1 / 64 + 0.5 / 61, 1 / 61, 1 / 62])
+
+
+@pytest.mark.db
+def test_union_mode_keeps_each_part_s_own_score(loaded):
+    results = retrieve("far", "a_novel", 3, loaded, mode="union")
+    assert [r["text"] for r in results] == ["closest", "same as closest", "far away"]
+    vector = retrieve("far", "a_novel", 2, loaded)
+    keyword = retrieve("far", "a_novel", 1, loaded, mode="keyword")
+    assert [r["score"] for r in results] == pytest.approx([r["score"] for r in vector + keyword])

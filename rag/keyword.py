@@ -3,7 +3,10 @@ import re
 from collections import Counter
 
 import numpy as np
+import snowballstemmer
 
+STEM = False  # Snowball English stemming in tokenize(): off until it's compared on the eval
+STEMMER = snowballstemmer.stemmer("english")  # suffix rules only: "slept" and "owner" stay as they are
 QUOTES = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'", "‚": "'"})
 ELLIPSIS = re.compile(r"…|\.(?:\s*\.){2,}")  # …, ... and . . . .
 HYPHEN = re.compile(r"(?<=[^\W\d_])-(?=[^\W\d_])")  # between letters only: to-morrow, not 1914-1918 or a dash
@@ -23,8 +26,9 @@ def normalize_for_search(text: str) -> str:
 
 
 def tokenize(text: str) -> list[str]:
-    """The words of a normalized text, without stop words."""
-    return [token for token in TOKEN.findall(normalize_for_search(text)) if token not in STOP_WORDS]
+    """The words of a normalized text, without stop words, stemmed if STEM is on."""
+    tokens = [token for token in TOKEN.findall(normalize_for_search(text)) if token not in STOP_WORDS]
+    return STEMMER.stemWords(tokens) if STEM else tokens
 
 
 class BM25:

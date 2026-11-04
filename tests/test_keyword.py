@@ -3,6 +3,7 @@ import math
 import numpy as np
 import pytest
 
+from rag import keyword
 from rag.keyword import BM25, normalize_for_search, tokenize
 
 
@@ -56,3 +57,40 @@ def test_no_match_scores_zero(query):
 
 def test_an_empty_corpus_scores_nothing():
     assert BM25([]).scores("whale").shape == (0,)
+
+
+@pytest.fixture
+def stemming(monkeypatch):
+    monkeypatch.setattr(keyword, "STEM", True)
+
+
+def test_stemming_is_off_by_default():
+    assert keyword.STEM is False
+    assert tokenize("sleeping owners") == ["sleeping", "owners"]
+
+
+@pytest.mark.parametrize("words, stem", [
+    ("sleeping sleeps sleep", "sleep"),
+    ("owned owning own", "own"),
+    ("owners owner", "owner"),
+])
+def test_stemming_joins_regular_word_forms(stemming, words, stem):
+    assert tokenize(words) == [stem] * len(words.split())
+
+
+@pytest.mark.xfail(strict=True, reason="Snowball strips suffixes by rule: the irregular 'slept' stays 'slept'")
+def test_stemming_joins_slept_with_sleep(stemming):
+    assert len(set(tokenize("slept sleeping sleep"))) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="Snowball keeps 'owner': '-er' is only stripped from longer words")
+def test_stemming_joins_owner_with_own(stemming):
+    assert len(set(tokenize("owner own"))) == 1
+
+
+def test_stemming_happens_after_stop_words_are_dropped(stemming):
+    assert tokenize("The sleeping is") == ["sleep"]
+
+
+def test_bm25_matches_other_word_forms_when_stemming(stemming):
+    assert BM25(["he could not sleep", "the sea"]).scores("sleeping")[0] > 0
