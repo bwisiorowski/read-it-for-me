@@ -14,10 +14,16 @@ def test_ingest_takes_one_or_more_pdfs():
 
 def test_ask_takes_a_question_and_a_book():
     args = build_parser().parse_args(["ask", "How old is Nastenka?", "--book", "white_nights"])
-    assert (args.command, args.question, args.book) == ("ask", "How old is Nastenka?", "white_nights")
+    assert (args.command, args.question, args.book, args.mode) == ("ask", "How old is Nastenka?", "white_nights",
+                                                                   "vector")
 
 
-@pytest.mark.parametrize("argv", [["ask", "How old is Nastenka?"], ["ingest"], []])
+def test_ask_takes_a_retrieval_mode():
+    assert build_parser().parse_args(["ask", "?", "--book", "white_nights", "--mode", "hybrid"]).mode == "hybrid"
+
+
+@pytest.mark.parametrize("argv", [["ask", "How old is Nastenka?"], ["ingest"], [],
+                                  ["ask", "?", "--book", "white_nights", "--mode", "fuzzy"]])
 def test_an_incomplete_command_line_fails(argv):
     with pytest.raises(SystemExit) as error:
         build_parser().parse_args(argv)
@@ -28,8 +34,10 @@ def test_ask_prints_what_rag_ask_printed(monkeypatch, capsys):
     result = {"answer": "Nastenka is seventeen [1].", "refused": False, "problems": [],
               "citations": [{"n": 1, "pages": ["27", "28"], "chapter": "Second Night"}],
               "timing": {"retrieve": 0.031, "generate": 0.3, "total": 0.331}}
-    monkeypatch.setattr(cli, "answer", lambda question, book: result)
-    cli.main(["ask", "How old is Nastenka?", "--book", "white_nights"])
+    modes = []
+    monkeypatch.setattr(cli, "answer", lambda question, book, mode: modes.append(mode) or result)
+    cli.main(["ask", "How old is Nastenka?", "--book", "white_nights", "--mode", "keyword"])
+    assert modes == ["keyword"]
     assert capsys.readouterr().out == ("Nastenka is seventeen [1].\n\nSources:\n  [1] pages 27, 28, Second Night\n\n"
                                        "(0.03 s retrieval, 0.3 s generation)\n")
 
@@ -41,7 +49,7 @@ def test_ask_prints_what_rag_ask_printed(monkeypatch, capsys):
      "database not reachable: connection refused\nStart it with: docker compose up -d"),
 ])
 def test_errors_exit_with_their_message(monkeypatch, error, message):
-    def fail(question, book):
+    def fail(question, book, mode):
         raise error
 
     monkeypatch.setattr(cli, "answer", fail)

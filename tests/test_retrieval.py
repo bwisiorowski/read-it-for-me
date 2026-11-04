@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 
 from evaluation.search import evaluate_db, score
-from rag import llm
-from rag.retrieval import retrieve
+from rag import llm, retrieval
+from rag.retrieval import fuse, retrieve
 from rag.store import load
 
 MODEL = llm.EMBED_MODEL
@@ -32,6 +32,12 @@ def numpy_ranking(book: str) -> list[dict]:
     """The reference: a book's units by dot product with QUERY, best first, a tie in row order (stable sort)."""
     rows = [i for i, u in enumerate(UNITS) if u["book"] == book]
     return [UNITS[rows[j]] for j in np.argsort(-(VECTORS[rows] @ QUERY), kind="stable")]
+
+
+@pytest.fixture(autouse=True)
+def no_cached_keyword_indexes(monkeypatch):
+    """Each test schema numbers its books from 1, so a cache kept across tests could serve another test's book."""
+    monkeypatch.setattr(retrieval, "KEYWORD_INDEXES", {})
 
 
 @pytest.fixture
@@ -79,3 +85,51 @@ def test_evaluate_db_gives_the_same_hits_as_numpy(loaded):
     from_db = evaluate_db(questions, loaded)
     assert [(r["page"], r["evidence"]) for r in from_db] == [(r["page"], r["evidence"]) for r in from_numpy] == [
         (2, 2), (4, 4), (1, None)]
+
+
+def test_fuse_adds_one_over_60_plus_rank_from_each_list():
+    fused = fuse([[10, 11, 12, 13], [20, 13]])
+    assert [i for i, _ in fused] == [13, 10, 20, 11, 12]  # 13 is in both lists, 10 and 20 tie: chunk order
+    assert dict(fused)[13] == pytest.approx(1 / 64 + 1 / 62)
+    assert dict(fused)[20] == pytest.approx(1 / 61)  # first in one list beats second in the other
+
+
+def test_an_unknown_mode_is_refused_before_any_query():
+    with pytest.raises(ValueError, match="mode 'fuzzy'"):
+        retrieve("any question", "a_novel", 3, object(), mode="fuzzy")
+
+
+@pytest.mark.db
+def test_keyword_ranks_by_bm25_and_leaves_out_chunks_without_a_query_word(loaded):
+    results = retrieve("Which is the closest?", "a_novel", 3, loaded, mode="keyword")
+    assert [r["text"] for r in results] == ["closest", "same as closest"]  # the shorter chunk first
+    assert set(results[0]) == {"text", "pages", "chapter", "score"}
+    assert results[0]["score"] > results[1]["score"] > 0
+
+
+@pytest.mark.db
+def test_keyword_ties_keep_chunk_order_and_stay_in_the_book(loaded):
+    assert [r["text"] for r in retrieve("match far", "a_novel", 3, loaded, mode="keyword")] == ["far away",
+                                                                                               "close match"]
+    assert retrieve("other exact", "a_novel", 3, loaded, mode="keyword") == []  # those words are in b_novel
+
+
+@pytest.mark.db
+def test_hybrid_fuses_the_vector_and_keyword_rankings(loaded):
+    # vector: closest, same as closest, close match, far away; keyword: far away
+    results = retrieve("far", "a_novel", 3, loaded, mode="hybrid")
+    assert [r["text"] for r in results] == ["far away", "closest", "same as closest"]
+    assert [r["score"] for r in results] == pytest.approx([1 / 64 + 1 / 61, 1 / 61, 1 / 62])
+
+
+@pytest.mark.db
+def test_the_keyword_index_is_built_once_per_book_and_chunk_count(loaded, monkeypatch):
+    built = []
+    real = retrieval.BM25
+    monkeypatch.setattr(retrieval, "BM25", lambda texts: built.append(len(texts)) or real(texts))
+    retrieve("closest", "a_novel", 3, loaded, mode="keyword")
+    retrieve("far", "a_novel", 3, loaded, mode="hybrid")
+    assert built == [4]
+    load(loaded, UNITS[:2], VECTORS[:2], MODEL, SETTINGS)  # a_novel again, now with 2 chunks
+    retrieve("far", "a_novel", 3, loaded, mode="keyword")
+    assert built == [4, 2]

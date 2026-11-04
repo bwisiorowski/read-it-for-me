@@ -6,7 +6,7 @@ from pathlib import Path
 import psycopg
 
 from rag import db, llm
-from rag.retrieval import retrieve
+from rag.retrieval import MODES, retrieve
 
 QUESTIONS_PATH = Path(__file__).resolve().parents[1] / "eval" / "questions.json"
 KS = (1, 3, 10)
@@ -41,9 +41,9 @@ def score(question: dict, ranked: list[dict]) -> dict:
             "evidence": first_hit(ranked, lambda unit: evidence_match(unit, question))}
 
 
-def evaluate_db(questions: list[dict], conn: psycopg.Connection) -> list[dict]:
-    """Search each question's own book in Postgres with retrieve() and score the ranking."""
-    return [score(q, retrieve(q["question"], q["book"], max(KS), conn)) for q in questions]
+def evaluate_db(questions: list[dict], conn: psycopg.Connection, mode: str = "vector") -> list[dict]:
+    """Search each question's own book in Postgres with retrieve() in mode and score the ranking."""
+    return [score(q, retrieve(q["question"], q["book"], max(KS), conn, mode=mode)) for q in questions]
 
 
 def hit_counts(results: list[dict]) -> dict:
@@ -76,23 +76,28 @@ def report(name: str, size: int, results: list[dict]) -> None:
         print(f"        top: idx {top['pages']} {' '.join(top['text'].split())[:80]}")
 
 
-def main() -> None:
+def main(modes: list[str]) -> None:
     questions = [q for q in json.loads(QUESTIONS_PATH.read_text(encoding="utf-8")) if q["evidence"]]
     with db.connect() as conn:
         loaded = ", ".join(row[0] for row in conn.execute("SELECT DISTINCT chunk_settings->>'index' FROM books"))
         size = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
-        results = evaluate_db(questions, conn)
-    report(f"db: {loaded}", size, results)
-    # one row now, kept so the output reads as it did with --db
+        runs = {mode: evaluate_db(questions, conn, mode) for mode in modes}
+    for mode, results in runs.items():
+        report(f"db: {loaded}, {mode}", size, results)
     print(f"\n== comparison, {len(questions)} questions with evidence")
-    print(HEADER)
-    print(table_row(f"db: {loaded} ({size} units)", results))
+    print(f"  {'':10}" + "".join(f"{f'evid@{k}':>9}" for k in EVIDENCE_KS))
+    for mode, results in runs.items():
+        counts = hit_counts(results)
+        print(f"  {mode:10}" + "".join(f"{counts['evidence', k]:>9}" for k in EVIDENCE_KS))
 
 
 if __name__ == "__main__":
-    argparse.ArgumentParser(description="Hit@k by page and by evidence for the books loaded in Postgres.").parse_args()
+    parser = argparse.ArgumentParser(description="Hit@k by page and by evidence for the books loaded in Postgres.")
+    parser.add_argument("--mode", nargs="+", choices=MODES, default=["vector"],
+                        help="one or more retrieval modes to compare, default vector")
+    args = parser.parse_args()
     try:
-        main()
+        main(args.mode)
     except psycopg.OperationalError as e:
         sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
     except (ValueError, OSError, RuntimeError, llm.LLMError) as e:  # a book embedded otherwise, Ollama down, no .env

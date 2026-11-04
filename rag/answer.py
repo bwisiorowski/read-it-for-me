@@ -83,16 +83,17 @@ def check(reply: str, excerpts: list[dict], names: dict[int, str], question: str
     return {"answer": reply, "refused": False, "citations": citations, "problems": problems}
 
 
-def answer(question: str, book: str, k: int = 8, conn: psycopg.Connection | None = None) -> dict:
-    """Answer from a book's k best chunks: {answer, refused, citations, problems, timing}.
+def answer(question: str, book: str, k: int = 8, conn: psycopg.Connection | None = None,
+           mode: str = "vector") -> dict:
+    """Answer from a book's k best chunks, found by retrieve() in mode: {answer, refused, citations, problems, timing}.
 
     The model cites excerpt numbers, never pages, so it can't invent a page: the code maps each number to its chunk's pages.
     """
     if conn is None:
         with db.connect() as conn:
-            return answer(question, book, k, conn)
+            return answer(question, book, k, conn, mode)
     start = time.perf_counter()
-    excerpts = retrieve(question, book, k, conn)
+    excerpts = retrieve(question, book, k, conn, mode=mode)
     retrieved = time.perf_counter()
     names = page_names(book)
     prompt = build_prompt(question, excerpts, names)

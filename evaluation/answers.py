@@ -13,6 +13,7 @@ from evaluation.judge import judge, supported
 from evaluation.search import QUESTIONS_PATH, evidence_match, page_match
 from rag import db, llm
 from rag.answer import answer
+from rag.retrieval import MODES
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = ROOT / "eval" / "results"
@@ -67,12 +68,12 @@ def scoreboard(rows: list[dict]) -> dict:
             "seconds": round(seconds, 1), "seconds per question": round(seconds / len(done), 1) if done else 0.0}
 
 
-def score_question(question: dict, k: int, conn: psycopg.Connection) -> dict:
+def score_question(question: dict, k: int, conn: psycopg.Connection, mode: str = "vector") -> dict:
     """One scoreboard row: the answer, its grade, the judge's verdict, support and whether it's good."""
     row = {"book": question["book"], "type": question["type"], "question": question["question"],
            "expected": question["answer"], "pages": question["pages"], "answerable": bool(question["evidence"])}
     try:
-        result = answer(question["question"], question["book"], k=k, conn=conn)
+        result = answer(question["question"], question["book"], k=k, conn=conn, mode=mode)
         checks = grade(question, result)
         start = time.perf_counter()
         verdict = judge(question["question"], question["answer"], result["answer"], result["refused"])
@@ -101,7 +102,7 @@ def git_state() -> dict:
     return {"commit": git("rev-parse", "HEAD"), "uncommitted_changes": bool(status)}
 
 
-def run(label: str, k: int = DEFAULT_K, force: bool = False) -> dict:
+def run(label: str, k: int = DEFAULT_K, force: bool = False, mode: str = "vector") -> dict:
     """Answer, grade and judge every eval question, print the scoreboard and save it to eval/results/<label>.json."""
     if not LABEL.fullmatch(label):
         raise ValueError(f"label {label!r}: use only letters, digits, '.', '-' and '_'")
@@ -112,10 +113,10 @@ def run(label: str, k: int = DEFAULT_K, force: bool = False) -> dict:
     rows = []
     with db.connect() as conn:
         # read before the first question, so a long run can't fail at the end over its settings
-        settings = {"k": k, "chat_model": llm.CHAT_MODEL, "embed_model": llm.EMBED_MODEL,
+        settings = {"k": k, "mode": mode, "chat_model": llm.CHAT_MODEL, "embed_model": llm.EMBED_MODEL,
                     "chunks": book_settings(conn), "git": git_state()}
         for n, question in enumerate(questions, 1):
-            row = score_question(question, k, conn)
+            row = score_question(question, k, conn, mode)
             rows.append(row)
             status = f"ERROR {row['error']}" if "error" in row else f"{'good' if row['good'] else '    '} {row['verdict']:8}"
             print(f"{n:2}. {status} {question['question']}")
@@ -171,6 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--compare", nargs=2, metavar=("A", "B"), help="two saved runs to compare, by label")
     parser.add_argument("--k", type=int, default=DEFAULT_K, help=f"excerpts per question, default {DEFAULT_K}")
     parser.add_argument("--force", action="store_true", help="overwrite a saved run with the same label")
+    parser.add_argument("--mode", choices=MODES, default="vector", help="retrieval mode, default vector")
     return parser
 
 
@@ -183,7 +185,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.compare:
             compare(*args.compare)
         else:
-            run(args.label, args.k, args.force)
+            run(args.label, args.k, args.force, args.mode)
     except psycopg.OperationalError as e:
         sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
     except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as e:  # a missing run, no .env, Ollama

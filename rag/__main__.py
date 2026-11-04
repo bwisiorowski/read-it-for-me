@@ -7,6 +7,7 @@ import psycopg
 from rag import db, llm
 from rag.answer import answer, pages_text
 from rag.ingest import ingest
+from rag.retrieval import MODES
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -17,6 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
     ask_command = commands.add_parser("ask", help="answer a question about an ingested book")
     ask_command.add_argument("question")
     ask_command.add_argument("--book", required=True, help="an ingested book, such as white_nights")
+    ask_command.add_argument("--mode", choices=MODES, default="vector", help="how to find the excerpts, default vector")
     return parser
 
 
@@ -43,7 +45,7 @@ def main(argv: list[str] | None = None) -> None:
                     print(f"{result['book']}: {result['pages']} pages, {result['chunks']} chunks stored "
                           f"in {result['seconds']:.1f} s")
         else:
-            print_answer(answer(args.question, args.book))
+            print_answer(answer(args.question, args.book, mode=args.mode))
     except psycopg.OperationalError as e:
         sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
     except (ValueError, RuntimeError, llm.LLMError, FileNotFoundError) as e:  # bad PDF or book, no .env, Ollama trouble

@@ -93,8 +93,9 @@ def fakes(monkeypatch, tmp_path):
     """answer() and judge() faked per question, no database or git, questions and results in tmp_path."""
     calls = {"answer": [], "judge": []}
 
-    def fake_answer(text, book, k, conn):
+    def fake_answer(text, book, k, conn, mode):
         calls["answer"].append((text, book, k, conn))
+        calls["mode"] = mode
         if text == "cut off":
             raise llm.LLMError("The answer was cut off at max_tokens=600")
         refused = text not in CITES
@@ -189,8 +190,15 @@ def test_the_saved_file_has_label_time_settings_summary_and_rows(fakes, tmp_path
     assert set(results) == {"label", "created", "settings", "summary", "rows"}
     assert results["label"] == "base"
     assert datetime.fromisoformat(results["created"]).utcoffset().total_seconds() == 0
-    assert results["settings"] == {"k": 5, "chat_model": llm.CHAT_MODEL, "embed_model": llm.EMBED_MODEL,
-                                   "chunks": CHUNKS, "git": GIT}
+    assert results["settings"] == {"k": 5, "mode": "vector", "chat_model": llm.CHAT_MODEL,
+                                   "embed_model": llm.EMBED_MODEL, "chunks": CHUNKS, "git": GIT}
+
+
+def test_the_retrieval_mode_goes_to_answer_and_into_the_settings(fakes, tmp_path):
+    run("hybrid", mode="hybrid")
+    assert fakes["mode"] == "hybrid"
+    assert saved(tmp_path, "hybrid")["settings"]["mode"] == "hybrid"
+    assert build_parser().parse_args(["--label", "x", "--mode", "keyword"]).mode == "keyword"
 
 
 def test_an_existing_label_is_refused_before_any_question(fakes, tmp_path):

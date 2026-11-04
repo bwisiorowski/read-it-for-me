@@ -21,8 +21,9 @@ def fake(monkeypatch):
     """Fake retrieve, page names and generate; the test sets calls["reply"]."""
     calls = {}
 
-    def retrieve(question, book, k, conn):
+    def retrieve(question, book, k, conn, mode="vector"):
         calls["retrieve"] = (question, book, k, conn)
+        calls["mode"] = mode
         return EXCERPTS[:k]
 
     def generate(prompt, system=None, temperature=0.0, max_tokens=1024):
@@ -63,6 +64,13 @@ def test_generate_gets_the_rules_temperature_0_and_600_tokens(fake):
 def test_retrieve_gets_the_question_book_k_and_connection(fake):
     ask(fake, "He slept two hundred and three years [2].")
     assert fake["retrieve"] == ("How long does Graham sleep?", "when_the_sleeper_wakes", 2, CONN)
+    assert fake["mode"] == "vector"
+
+
+def test_the_retrieval_mode_goes_to_retrieve(fake):
+    fake["reply"] = "He slept two hundred and three years [2]."
+    answer("How long does Graham sleep?", "when_the_sleeper_wakes", k=2, conn=CONN, mode="hybrid")
+    assert fake["mode"] == "hybrid"
 
 
 def test_citations_map_to_page_names_and_chapters_in_order_of_first_use(fake):
