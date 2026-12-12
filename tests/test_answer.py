@@ -21,7 +21,8 @@ def fake(monkeypatch):
     """Fake retrieve, page names and generate; the test sets calls["reply"]."""
     calls = {}
 
-    def retrieve(question, book, k, conn, mode="vector"):
+    def retrieve(question, book, k, conn, mode="vector", use_summaries=False):
+        calls["use_summaries"] = use_summaries
         calls["retrieve"] = (question, book, k, conn)
         calls["mode"] = mode
         return EXCERPTS[:k]
@@ -64,13 +65,49 @@ def test_generate_gets_the_rules_temperature_0_and_600_tokens(fake):
 def test_retrieve_gets_the_question_book_k_and_connection(fake):
     ask(fake, "He slept two hundred and three years [2].")
     assert fake["retrieve"] == ("How long does Graham sleep?", "when_the_sleeper_wakes", 2, CONN)
-    assert fake["mode"] == "vector"
+    assert (fake["mode"], fake["use_summaries"]) == ("vector", False)
 
 
 def test_the_retrieval_mode_goes_to_retrieve(fake):
     fake["reply"] = "He slept two hundred and three years [2]."
     answer("How long does Graham sleep?", "when_the_sleeper_wakes", k=2, conn=CONN, mode="hybrid")
     assert fake["mode"] == "hybrid"
+
+
+def test_use_summaries_goes_to_retrieve(fake):
+    fake["reply"] = "He slept two hundred and three years [2]."
+    answer("How long does Graham sleep?", "when_the_sleeper_wakes", k=2, conn=CONN, use_summaries=True)
+    assert fake["use_summaries"] is True
+
+
+SUMMARIES = [
+    {"text": "Graham cannot sleep and talks to Isbister.", "pages": [6, 7], "chapter": "CHAPTER I. INSOMNIA",
+     "score": 0.8, "summary": "chapter"},
+    {"text": "A man sleeps for two centuries.", "pages": list(range(6, 34)), "chapter": None, "score": 0.7,
+     "summary": "book"},
+]
+
+
+def test_a_summary_excerpt_is_labeled_and_cited_with_its_page_range(fake, monkeypatch):
+    monkeypatch.setattr(answer_module, "retrieve", lambda question, book, k, conn, mode, use_summaries: SUMMARIES)
+    monkeypatch.setattr(answer_module, "page_names", lambda book: {i: str(i + 1) for i in range(40)})
+    result = ask(fake, "He couldn't sleep [1]. He slept two centuries [2].")
+    prompt = fake["generate"]["prompt"]
+    assert "[1] Summary of CHAPTER I. INSOMNIA, pages 7-8\nGraham cannot sleep" in prompt
+    assert "[2] Summary of the book, pages 7-34\nA man sleeps" in prompt
+    assert result["citations"] == [
+        {"n": 1, "pages": ["7", "8"], "chapter": "CHAPTER I. INSOMNIA", "summary": "chapter"},
+        {"n": 2, "pages": ["7", "34"], "chapter": None, "summary": "book"},
+    ]
+    assert result["problems"] == []
+
+
+def test_a_one_page_summary_is_cited_with_one_page(fake, monkeypatch):
+    one_page = [{**SUMMARIES[0], "pages": [6]}]
+    monkeypatch.setattr(answer_module, "retrieve", lambda question, book, k, conn, mode, use_summaries: one_page)
+    result = ask(fake, "He couldn't sleep [1].")
+    assert "[1] Summary of CHAPTER I. INSOMNIA, page 6\n" in fake["generate"]["prompt"]
+    assert result["citations"][0]["pages"] == ["6"]
 
 
 def test_citations_map_to_page_names_and_chapters_in_order_of_first_use(fake):

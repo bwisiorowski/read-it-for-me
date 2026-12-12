@@ -68,12 +68,14 @@ def scoreboard(rows: list[dict]) -> dict:
             "seconds": round(seconds, 1), "seconds per question": round(seconds / len(done), 1) if done else 0.0}
 
 
-def score_question(question: dict, k: int, conn: psycopg.Connection, mode: str = "vector") -> dict:
+def score_question(question: dict, k: int, conn: psycopg.Connection, mode: str = "vector",
+                   use_summaries: bool = False) -> dict:
     """One scoreboard row: the answer, its grade, the judge's verdict, support and whether it's good."""
     row = {"book": question["book"], "type": question["type"], "question": question["question"],
            "expected": question["answer"], "pages": question["pages"], "answerable": bool(question["evidence"])}
     try:
-        result = answer(question["question"], question["book"], k=k, conn=conn, mode=mode)
+        result = answer(question["question"], question["book"], k=k, conn=conn, mode=mode,
+                        use_summaries=use_summaries)
         checks = grade(question, result)
         start = time.perf_counter()
         verdict = judge(question["question"], question["answer"], result["answer"], result["refused"])
@@ -102,7 +104,8 @@ def git_state() -> dict:
     return {"commit": git("rev-parse", "HEAD"), "uncommitted_changes": bool(status)}
 
 
-def run(label: str, k: int = DEFAULT_K, force: bool = False, mode: str = "vector") -> dict:
+def run(label: str, k: int = DEFAULT_K, force: bool = False, mode: str = "vector",
+        use_summaries: bool = False) -> dict:
     """Answer, grade and judge every eval question, print the scoreboard and save it to eval/results/<label>.json."""
     if not LABEL.fullmatch(label):
         raise ValueError(f"label {label!r}: use only letters, digits, '.', '-' and '_'")
@@ -113,10 +116,10 @@ def run(label: str, k: int = DEFAULT_K, force: bool = False, mode: str = "vector
     rows = []
     with db.connect() as conn:
         # read before the first question, so a long run can't fail at the end over its settings
-        settings = {"k": k, "mode": mode, "chat_model": llm.CHAT_MODEL, "embed_model": llm.EMBED_MODEL,
-                    "chunks": book_settings(conn), "git": git_state()}
+        settings = {"k": k, "mode": mode, "summaries": use_summaries, "chat_model": llm.CHAT_MODEL,
+                    "embed_model": llm.EMBED_MODEL, "chunks": book_settings(conn), "git": git_state()}
         for n, question in enumerate(questions, 1):
-            row = score_question(question, k, conn, mode)
+            row = score_question(question, k, conn, mode, use_summaries)
             rows.append(row)
             status = f"ERROR {row['error']}" if "error" in row else f"{'good' if row['good'] else '    '} {row['verdict']:8}"
             print(f"{n:2}. {status} {question['question']}")
@@ -173,6 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--k", type=int, default=DEFAULT_K, help=f"excerpts per question, default {DEFAULT_K}")
     parser.add_argument("--force", action="store_true", help="overwrite a saved run with the same label")
     parser.add_argument("--mode", choices=MODES, default="vector", help="retrieval mode, default vector")
+    parser.add_argument("--summaries", action="store_true", help="let chapter and book summaries compete with the chunks")
     return parser
 
 
@@ -185,7 +189,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.compare:
             compare(*args.compare)
         else:
-            run(args.label, args.k, args.force, args.mode)
+            run(args.label, args.k, args.force, args.mode, args.summaries)
     except psycopg.OperationalError as e:
         sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
     except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as e:  # a missing run, no .env, Ollama

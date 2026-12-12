@@ -13,6 +13,12 @@ FROM chunks WHERE book_id = %(book_id)s
 ORDER BY embedding <#> %(query)s, chunk_index
 LIMIT %(k)s
 """  # <#> is the negative inner product; a tie keeps chunk order, as the numpy search does
+NEAREST_SUMMARIES = """
+SELECT level, chapter, first_page, last_page, text, -(embedding <#> %(query)s) AS score
+FROM summaries WHERE book_id = %(book_id)s AND embedding IS NOT NULL
+ORDER BY embedding <#> %(query)s, id
+LIMIT %(k)s
+"""  # chapter and book summaries: chunk summaries have no embedding
 CHUNK_COUNT = "SELECT count(*) FROM chunks WHERE book_id = %s"
 CHUNK_TEXTS = "SELECT chunk_index, text, pages, chapter FROM chunks WHERE book_id = %s ORDER BY chunk_index"
 # shortcut: a book re-ingested with the same number of chunks keeps its old index in a running process, key on the
@@ -54,19 +60,28 @@ def as_result(row: tuple, score: float) -> dict:
     return {"text": text, "pages": pages, "chapter": chapter, "score": score}
 
 
+def summary_result(level: str, chapter: str | None, first: int, last: int, text: str, score: float) -> dict:
+    """A summary as an excerpt: its whole page range as pages, and its level under "summary"."""
+    return {"text": text, "pages": list(range(first, last + 1)), "chapter": chapter, "score": score, "summary": level}
+
+
 def retrieve(question: str, book: str, k: int, conn: psycopg.Connection | None = None,
-             mode: str = "vector") -> list[dict]:
+             mode: str = "vector", use_summaries: bool = False) -> list[dict]:
     """The k chunks of a book that best match the question, best first.
 
     vector: highest inner product with the question's embedding, exact search, no ANN index. keyword: highest BM25
     score over the chunk texts. hybrid: reciprocal rank fusion of the vector and keyword top 50. Each chunk is
     {"text", "pages", "chapter", "score"}, with the mode's own score. Opens a connection unless given one.
+    use_summaries also searches the book's chapter and book summaries, ranked with the chunks by vector score;
+    a summary comes with its level as "summary" and all the pages it covers.
     """
     if mode not in MODES:
         raise ValueError(f"mode {mode!r}: use one of {', '.join(MODES)}")
+    if use_summaries and mode != "vector":
+        raise ValueError(f"use_summaries ranks by vector score, so it needs mode 'vector', not {mode!r}")
     if conn is None:
         with db.connect() as conn:
-            return retrieve(question, book, k, conn, mode)
+            return retrieve(question, book, k, conn, mode, use_summaries)
     row = conn.execute(BOOK, (book,)).fetchone()
     if row is None:
         raise ValueError(f"{book} isn't in the database: ingest its PDF with python -m rag ingest")
@@ -80,7 +95,12 @@ def retrieve(question: str, book: str, k: int, conn: psycopg.Connection | None =
     depth = k if mode == "vector" else FUSION_DEPTH
     nearest = conn.execute(NEAREST, {"query": query, "book_id": book_id, "k": depth}).fetchall()
     if mode == "vector":
-        return [as_result(chunk, chunk[4]) for chunk in nearest]
+        results = [as_result(chunk, chunk[4]) for chunk in nearest]
+        if use_summaries:
+            params = {"query": query, "book_id": book_id, "k": k}
+            results += [summary_result(*row) for row in conn.execute(NEAREST_SUMMARIES, params).fetchall()]
+            results = sorted(results, key=lambda r: -r["score"])[:k]  # stable: a tie keeps the chunk first
+        return results
     keyword = [chunk for chunk, _ in keyword_ranking(conn, book_id, question, FUSION_DEPTH)]
     chunks = {chunk[0]: chunk for chunk in [*nearest, *keyword]}
     fused = fuse([[chunk[0] for chunk in nearest], [chunk[0] for chunk in keyword]])

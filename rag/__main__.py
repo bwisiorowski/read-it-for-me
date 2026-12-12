@@ -5,9 +5,11 @@ from pathlib import Path
 import psycopg
 
 from rag import db, llm
-from rag.answer import answer, pages_text
+from rag.answer import answer, page_names, pages_text, span_text, summary_label
+from rag.chunk import book_title
 from rag.ingest import ingest
 from rag.retrieval import MODES
+from rag.summarize import stored_summary, summarize_book
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -19,6 +21,11 @@ def build_parser() -> argparse.ArgumentParser:
     ask_command.add_argument("question")
     ask_command.add_argument("--book", required=True, help="an ingested book, such as white_nights")
     ask_command.add_argument("--mode", choices=MODES, default="vector", help="how to find the excerpts, default vector")
+    summarize_command = commands.add_parser("summarize", help="summarize an ingested book: chunks, chapters, the book")
+    summarize_command.add_argument("book", help="an ingested book, such as white_nights")
+    summary_command = commands.add_parser("summary", help="print a stored summary of a book or one of its chapters")
+    summary_command.add_argument("--book", required=True, help="a summarized book, such as white_nights")
+    summary_command.add_argument("--chapter", help="a chapter title, in any case; the whole book without it")
     return parser
 
 
@@ -27,12 +34,22 @@ def print_answer(result: dict) -> None:
     if result["citations"]:
         print("\nSources:")
         for citation in result["citations"]:
+            if citation.get("summary"):
+                print(f"  [{citation['n']}] {summary_label(citation['chapter'], citation['summary'], citation['pages'])}")
+                continue
             chapter = f", {citation['chapter']}" if citation["chapter"] else ""
             print(f"  [{citation['n']}] {pages_text(citation['pages'])}{chapter}")
     for problem in result["problems"]:
         print(f"WARNING: {problem}")
     timing = result["timing"]
     print(f"\n({timing['retrieve']:.2f} s retrieval, {timing['generate']:.1f} s generation)")
+
+
+def print_summary(book: str, summary: dict) -> None:
+    names = page_names(book)
+    pages = span_text(names[summary["first_page"]], names[summary["last_page"]])
+    print(f"Summary of {summary['chapter'] or book_title(book)}, {pages}\n")
+    print(summary["text"])
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -44,6 +61,15 @@ def main(argv: list[str] | None = None) -> None:
                     result = ingest(path, conn)
                     print(f"{result['book']}: {result['pages']} pages, {result['chunks']} chunks stored "
                           f"in {result['seconds']:.1f} s")
+        elif args.command == "summarize":
+            with db.connect() as conn:
+                result = summarize_book(args.book, conn)
+            print(f"{result['book']}: {result['chunks']} chunks and {result['chapters']} chapters summarized "
+                  f"in {result['seconds']:.0f} s")
+        elif args.command == "summary":
+            with db.connect() as conn:
+                summary = stored_summary(args.book, args.chapter, conn)
+            print_summary(args.book, summary)
         else:
             print_answer(answer(args.question, args.book, mode=args.mode))
     except psycopg.OperationalError as e:

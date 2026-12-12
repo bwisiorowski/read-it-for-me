@@ -89,6 +89,23 @@ def test_create_schema_twice_and_its_columns(conn):
                                   "embedding"}
     assert (chunk_columns["pages"], chunk_columns["blocks"], chunk_columns["embedding"]) == (
         "integer[]", "jsonb", "vector(1024)")
+    summary_columns = columns(conn, "summaries")
+    assert set(summary_columns) == {"id", "book_id", "level", "chapter", "first_page", "last_page", "text", "embedding",
+                                    "chat_model"}
+    assert summary_columns["embedding"] == "vector(1024)"
+
+
+@pytest.mark.db
+def test_summaries_need_a_known_level_and_go_with_their_book(conn):
+    book_id = conn.execute("INSERT INTO books (name, title, embed_model, chunk_settings) "
+                           "VALUES ('a_novel', 'A Novel', 'm', '{}') RETURNING id").fetchone()[0]
+    insert = ("INSERT INTO summaries (book_id, level, chapter, first_page, last_page, text, chat_model) "
+              "VALUES (%s, %s, NULL, 1, 2, 'text', 'm')")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(insert, (book_id, "paragraph"))
+    conn.execute(insert, (book_id, "book"))
+    conn.execute("DELETE FROM books WHERE id = %s", (book_id,))
+    assert conn.execute("SELECT count(*) FROM summaries").fetchone()[0] == 0
 
 
 @pytest.mark.db

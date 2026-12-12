@@ -48,12 +48,34 @@ def pages_text(names: list[str]) -> str:
     return ("page " if len(names) == 1 else "pages ") + ", ".join(names)
 
 
+def span_text(first: str, last: str) -> str:
+    """A page range: page 4, or pages 4-15."""
+    return f"page {first}" if first == last else f"pages {first}-{last}"
+
+
+def cited_pages(excerpt: dict, names: dict[int, str]) -> list[str]:
+    """The page names a citation shows: every page of a chunk, the first and last of a summary's range."""
+    pages = [names[i] for i in excerpt["pages"]]
+    return list(dict.fromkeys([pages[0], pages[-1]])) if excerpt.get("summary") else pages
+
+
+def summary_label(chapter: str | None, level: str, pages: list[str]) -> str:
+    """How a summary excerpt or citation is named: Summary of Second Night, pages 27-40."""
+    return f"Summary of {chapter or ('the book' if level == 'book' else 'the opening pages')}, " \
+           f"{span_text(pages[0], pages[-1])}"
+
+
 def build_prompt(question: str, excerpts: list[dict], names: dict[int, str]) -> str:
-    """The excerpts as [1]..[k], each with its chapter and pages, then the question."""
+    """The excerpts as [1]..[k], each with its chapter and pages or as a summary of a page range, then the question."""
     parts = []
     for n, excerpt in enumerate(excerpts, 1):
-        where = pages_text([names[i] for i in excerpt["pages"]])
-        head = f"[{n}] {excerpt['chapter']}, {where}" if excerpt["chapter"] else f"[{n}] {where}"
+        pages = cited_pages(excerpt, names)
+        if excerpt.get("summary"):
+            head = f"[{n}] {summary_label(excerpt['chapter'], excerpt['summary'], pages)}"
+        elif excerpt["chapter"]:
+            head = f"[{n}] {excerpt['chapter']}, {pages_text(pages)}"
+        else:
+            head = f"[{n}] {pages_text(pages)}"
         parts.append(f"{head}\n{excerpt['text']}")
     parts.append(f"Question: {question}")
     return "\n\n".join(parts)
@@ -78,22 +100,28 @@ def check(reply: str, excerpts: list[dict], names: dict[int, str], question: str
     cited = [n for n in numbers if 1 <= n <= len(excerpts)]
     if not cited:
         problems.append("the answer cites no excerpt")
-    citations = [{"n": n, "pages": [names[i] for i in excerpts[n - 1]["pages"]], "chapter": excerpts[n - 1]["chapter"]}
-                 for n in cited]
+    citations = []
+    for n in cited:
+        excerpt = excerpts[n - 1]
+        citation = {"n": n, "pages": cited_pages(excerpt, names), "chapter": excerpt["chapter"]}
+        if excerpt.get("summary"):
+            citation["summary"] = excerpt["summary"]
+        citations.append(citation)
     return {"answer": reply, "refused": False, "citations": citations, "problems": problems}
 
 
 def answer(question: str, book: str, k: int = 8, conn: psycopg.Connection | None = None,
-           mode: str = "vector") -> dict:
+           mode: str = "vector", use_summaries: bool = False) -> dict:
     """Answer from a book's k best chunks, found by retrieve() in mode: {answer, refused, citations, problems, timing}.
 
+    use_summaries lets chapter and book summaries compete with the chunks; a summary is cited with its page range.
     The model cites excerpt numbers, never pages, so it can't invent a page: the code maps each number to its chunk's pages.
     """
     if conn is None:
         with db.connect() as conn:
-            return answer(question, book, k, conn, mode)
+            return answer(question, book, k, conn, mode, use_summaries)
     start = time.perf_counter()
-    excerpts = retrieve(question, book, k, conn, mode=mode)
+    excerpts = retrieve(question, book, k, conn, mode=mode, use_summaries=use_summaries)
     retrieved = time.perf_counter()
     names = page_names(book)
     prompt = build_prompt(question, excerpts, names)

@@ -133,3 +133,32 @@ def test_the_keyword_index_is_built_once_per_book_and_chunk_count(loaded, monkey
     load(loaded, UNITS[:2], VECTORS[:2], MODEL, SETTINGS)  # a_novel again, now with 2 chunks
     retrieve("far", "a_novel", 3, loaded, mode="keyword")
     assert built == [4, 2]
+
+
+def add_summary(conn, book, level, chapter, first, last, text, embedding):
+    book_id = conn.execute("SELECT id FROM books WHERE name = %s", (book,)).fetchone()[0]
+    conn.execute("INSERT INTO summaries (book_id, level, chapter, first_page, last_page, text, embedding, chat_model) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, 'test-model')",
+                 (book_id, level, chapter, first, last, text, embedding))
+
+
+@pytest.mark.db
+def test_use_summaries_ranks_chunks_and_chapter_and_book_summaries_together(loaded):
+    add_summary(loaded, "a_novel", "chapter", "One", 1, 2, "a chapter summary", vector(0.6, 0.8))  # the query itself
+    add_summary(loaded, "a_novel", "book", None, 1, 5, "the book summary", vector(0, 0, 1))
+    add_summary(loaded, "a_novel", "chunk", "One", 4, 4, "a chunk summary, never searched", None)
+    add_summary(loaded, "b_novel", "chapter", "One", 3, 3, "another book's summary", vector(0.6, 0.8))
+    top = retrieve("any question", "a_novel", 3, loaded, use_summaries=True)
+    assert top[0] == {"text": "a chapter summary", "pages": [1, 2], "chapter": "One", "score": pytest.approx(1.0),
+                      "summary": "chapter"}
+    assert [r["text"] for r in top[1:]] == ["closest", "same as closest"]
+    everything = retrieve("any question", "a_novel", 10, loaded, use_summaries=True)
+    assert [r["text"] for r in everything] == ["a chapter summary", "closest", "same as closest", "close match",
+                                               "far away", "the book summary"]  # a tie at 0: the chunk first
+    assert (everything[-1]["pages"], everything[-1]["chapter"]) == ([1, 2, 3, 4, 5], None)
+    assert all("summary" not in r for r in retrieve("any question", "a_novel", 10, loaded))  # off by default
+
+
+def test_use_summaries_needs_the_vector_mode():
+    with pytest.raises(ValueError, match="use_summaries"):
+        retrieve("any question", "a_novel", 3, object(), mode="keyword", use_summaries=True)

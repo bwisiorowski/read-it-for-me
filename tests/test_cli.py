@@ -56,3 +56,65 @@ def test_errors_exit_with_their_message(monkeypatch, error, message):
     with pytest.raises(SystemExit) as exit_:
         cli.main(["ask", "?", "--book", "c_novel"])
     assert exit_.value.code == message  # sys.exit prints a message and exits with status 1
+
+
+def test_summarize_takes_a_book():
+    args = build_parser().parse_args(["summarize", "white_nights"])
+    assert (args.command, args.book) == ("summarize", "white_nights")
+
+
+def test_summary_takes_a_book_and_maybe_a_chapter():
+    args = build_parser().parse_args(["summary", "--book", "white_nights", "--chapter", "First Night"])
+    assert (args.command, args.book, args.chapter) == ("summary", "white_nights", "First Night")
+    assert build_parser().parse_args(["summary", "--book", "white_nights"]).chapter is None
+    with pytest.raises(SystemExit) as error:
+        build_parser().parse_args(["summary", "--chapter", "First Night"])
+    assert error.value.code == 2
+
+
+class FakeConnection:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@pytest.fixture
+def no_database(monkeypatch):
+    monkeypatch.setattr(cli.db, "connect", FakeConnection)
+    monkeypatch.setattr(cli, "page_names", lambda book: {i: str(i + 1) for i in range(60)})
+
+
+@pytest.mark.parametrize("argv, stored, heading", [
+    (["--chapter", "first night"], {"level": "chapter", "chapter": "First Night", "first_page": 4, "last_page": 15},
+     "Summary of First Night, pages 5-16"),
+    ([], {"level": "book", "chapter": None, "first_page": 4, "last_page": 55}, "Summary of White Nights, pages 5-56"),
+    (["--chapter", "Morning"], {"level": "chapter", "chapter": "Morning", "first_page": 55, "last_page": 55},
+     "Summary of Morning, page 56"),
+])
+def test_summary_prints_the_stored_summary_with_its_pages(no_database, monkeypatch, capsys, argv, stored, heading):
+    asked = []
+    monkeypatch.setattr(cli, "stored_summary", lambda book, chapter, conn: asked.append((book, chapter)) or {
+        **stored, "text": "The narrator meets Nastenka."})
+    cli.main(["summary", "--book", "white_nights", *argv])
+    assert capsys.readouterr().out == f"{heading}\n\nThe narrator meets Nastenka.\n"
+    assert asked == [("white_nights", argv[1] if argv else None)]
+
+
+def test_summarize_makes_the_summaries_and_says_so(no_database, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "summarize_book", lambda book, conn: {"book": book, "chunks": 66, "chapters": 4,
+                                                                   "seconds": 312.4})
+    cli.main(["summarize", "white_nights"])
+    assert capsys.readouterr().out.endswith("white_nights: 66 chunks and 4 chapters summarized in 312 s\n")
+
+
+def test_ask_prints_a_summary_citation_with_its_page_range(monkeypatch, capsys):
+    result = {"answer": "They meet four nights [1].", "refused": False, "problems": [],
+              "citations": [{"n": 1, "pages": ["27", "40"], "chapter": "Second Night", "summary": "chapter"},
+                            {"n": 2, "pages": ["5", "56"], "chapter": None, "summary": "book"}],
+              "timing": {"retrieve": 0.031, "generate": 0.3, "total": 0.331}}
+    monkeypatch.setattr(cli, "answer", lambda question, book, mode: result)
+    cli.main(["ask", "How often do they meet?", "--book", "white_nights"])
+    out = capsys.readouterr().out
+    assert "  [1] Summary of Second Night, pages 27-40\n  [2] Summary of the book, pages 5-56\n" in out

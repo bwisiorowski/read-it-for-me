@@ -27,6 +27,17 @@ CREATE TABLE IF NOT EXISTS chunks (
     embedding vector(1024) NOT NULL,    -- bge-m3
     UNIQUE (book_id, chunk_index)
 );
+CREATE TABLE IF NOT EXISTS summaries (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,  -- also the order: chunks, then their chapter; the book last
+    book_id integer NOT NULL REFERENCES books (id) ON DELETE CASCADE,
+    level text NOT NULL CHECK (level IN ('chunk', 'chapter', 'book')),
+    chapter text,                       -- the chapter title; null for the book
+    first_page integer NOT NULL,        -- page_index values
+    last_page integer NOT NULL,
+    text text NOT NULL,
+    embedding vector(1024),             -- chapter and book summaries; chunk summaries are only a step
+    chat_model text NOT NULL
+);
 """
 
 
