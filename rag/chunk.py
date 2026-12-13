@@ -55,7 +55,7 @@ def length(items: list[dict]) -> int:
     return len("\n".join(item["text"] for item in items))
 
 
-def group_items(items: list[dict], size: int, overlap: int) -> list[list[dict]]:
+def group_items(items: list[dict], size: int) -> list[list[dict]]:
     """Consecutive items up to size characters; a new chapter or a heading after text starts a new group."""
     groups = []
     for item in items:
@@ -64,27 +64,17 @@ def group_items(items: list[dict], size: int, overlap: int) -> list[list[dict]]:
                   or item["heading"] and not all(x["heading"] for x in group))
         if not starts and length(group + [item]) <= size:
             group.append(item)
-            continue
-        tail = [] if starts or not overlap else [x for x in group[-overlap:] if not x["heading"]]
-        if length(tail + [item]) > size:  # repeating the tail would leave no room
-            tail = []
-        groups.append(tail + [item])
+        else:
+            groups.append([item])
     return groups
 
 
-def chunk_units(book: str, data: dict, size: int = DEFAULT_SIZE, overlap: int = 0,
-                title: str | None = None) -> list[dict]:
-    """Chunks of one clean book in the units format, with embed_text = "title — chapter" + text if title is given."""
-    units = []
-    for n, group in enumerate(group_items(book_items(data, size), size, overlap)):
-        text = "\n".join(item["text"] for item in group)
-        chapter = group[0]["chapter"]
-        unit = {"book": book, "id": f"{book}-{n}", "text": text, "pages": sorted({item["page"] for item in group}),
-                "chapter": chapter, "blocks": [list(b) for b in dict.fromkeys((x["page"], x["block"]) for x in group)]}
-        if title:
-            unit["embed_text"] = f"{title} — {chapter}\n{text}" if chapter else f"{title}\n{text}"
-        units.append(unit)
-    return units
+def chunk_units(book: str, data: dict, size: int = DEFAULT_SIZE) -> list[dict]:
+    """Chunks of one clean book in the units format."""
+    return [{"book": book, "id": f"{book}-{n}", "text": "\n".join(item["text"] for item in group),
+             "pages": sorted({item["page"] for item in group}), "chapter": group[0]["chapter"],
+             "blocks": [list(b) for b in dict.fromkeys((x["page"], x["block"]) for x in group)]}
+            for n, group in enumerate(group_items(book_items(data, size), size))]
 
 
 def book_title(name: str) -> str:

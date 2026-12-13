@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS books (
     name text NOT NULL UNIQUE,          -- the clean file's name: white_nights
     title text NOT NULL,
     embed_model text NOT NULL,
-    chunk_settings jsonb NOT NULL       -- how the chunks were made: index name, size, overlap, prefix
+    chunk_settings jsonb NOT NULL       -- how the chunks were made: {"size": 2000}
 );
 CREATE TABLE IF NOT EXISTS chunks (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -21,7 +21,6 @@ CREATE TABLE IF NOT EXISTS chunks (
     chunk_index integer NOT NULL,       -- order within the book
     chapter text,
     text text NOT NULL,
-    embed_text text,                    -- what was embedded when it isn't text (chunk_units with a title)
     pages integer[] NOT NULL,           -- page_index values
     blocks jsonb NOT NULL,              -- [[page_index, block index], ...]
     embedding vector(1024) NOT NULL,    -- bge-m3
@@ -61,6 +60,11 @@ def settings(path: Path = ENV_PATH) -> dict:
         raise RuntimeError(f"set {', '.join(missing)} in .env (see .env.example)")
     return {"host": env.get("POSTGRES_HOST", "127.0.0.1"), "port": int(env.get("POSTGRES_PORT", "5432")),
             "user": env["POSTGRES_USER"], "password": env["POSTGRES_PASSWORD"], "dbname": env["POSTGRES_DB"]}
+
+
+def not_reachable(error: Exception) -> str:
+    """The message for a database that refused the connection, with how to start it."""
+    return f"database not reachable: {error}\nStart it with: docker compose up -d"
 
 
 def create_schema(conn: psycopg.Connection) -> None:

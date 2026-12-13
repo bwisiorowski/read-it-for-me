@@ -96,35 +96,7 @@ def test_a_long_paragraph_is_split_across_chunks():
     assert [unit["blocks"] for unit in units] == [[[1, 0]], [[1, 0]], [[1, 0], [1, 1]]]
 
 
-def test_overlap_repeats_trailing_paragraphs():
-    data = book(page(1, para("aaaa."), para("bbbb."), para("cccc."), para("dddd.")))
-    assert texts(chunk_units("a_novel", data, size=11, overlap=1)) == ["aaaa.\nbbbb.", "bbbb.\ncccc.", "cccc.\ndddd."]
-    assert texts(chunk_units("a_novel", data, size=11)) == ["aaaa.\nbbbb.", "cccc.\ndddd."]
-
-
-def test_overlap_is_dropped_when_it_leaves_no_room():
-    data = book(page(1, para("aaaa."), para("bbbb."), para("cccc.")))
-    assert texts(chunk_units("a_novel", data, size=9, overlap=1)) == ["aaaa.", "bbbb.", "cccc."]
-
-
-def test_overlap_never_crosses_a_heading_or_a_chapter():
-    data = book(page(1, para("aaaa."), head("MORNING"), para("bbbb.")), page(3, para("cccc.")))
-    assert texts(chunk_units("a_novel", data, size=14, overlap=2)) == ["aaaa.", "MORNING\nbbbb.", "cccc."]
-
-
-def test_prefix_goes_only_into_the_text_to_embed():
-    plain, prefixed = chunk_units("a_novel", NOVEL, size=1000), chunk_units("a_novel", NOVEL, size=1000, title="A Novel")
-    assert "embed_text" not in plain[0]
-    assert prefixed[0]["embed_text"] == "A Novel — One\nONE\naaaa.\nbbbb.\ncccc.\ndddd."
-    assert texts(prefixed) == texts(plain)
-
-
-def test_prefix_without_a_chapter_is_the_title_alone():
-    data = {"chapters": [], "pages": [page(1, para("aaaa."))]}
-    assert chunk_units("a_novel", data, size=100, title="A Novel")[0]["embed_text"] == "A Novel\naaaa."
-
-
-LONG = ("It was a wonderful night, such a night as is only possible when we are young. The sky was so starry! "
+LONG =("It was a wonderful night, such a night as is only possible when we are young. The sky was so starry! "
         "One could not help asking oneself whether ill-humoured people could live under such a sky? “Yes,” he said. ")
 MIXED = book(
     page(0, para("Front matter."), kind="front_matter"),

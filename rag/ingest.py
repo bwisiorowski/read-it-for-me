@@ -8,7 +8,7 @@ from rag import chunk, clean, db, llm, pdf, store
 ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "raw"
 CLEAN_DIR = ROOT / "data" / "clean"  # rag/answer.py reads the page names from here
-SETTINGS = {"index": f"chunks{chunk.DEFAULT_SIZE}", "size": chunk.DEFAULT_SIZE, "overlap": 0, "prefix": False}
+SETTINGS = {"size": chunk.DEFAULT_SIZE}
 
 
 def ingest(pdf_path: Path, conn: psycopg.Connection | None = None) -> dict:
@@ -32,6 +32,6 @@ def ingest(pdf_path: Path, conn: psycopg.Connection | None = None) -> dict:
     units = chunk.chunk_units(book, cleaned, chunk.DEFAULT_SIZE)
     if not chunk.same_text(cleaned, units):
         raise ValueError(f"{book}: the chunks don't hold the book's text exactly once, nothing was stored")
-    vectors = llm.embed([u.get("embed_text") or u["text"] for u in units])
+    vectors = llm.embed([u["text"] for u in units])
     store.load(conn, units, vectors, llm.EMBED_MODEL, SETTINGS)
     return {"book": book, "pages": len(raw["pages"]), "chunks": len(units), "seconds": time.perf_counter() - start}

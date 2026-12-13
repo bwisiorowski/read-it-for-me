@@ -11,8 +11,8 @@ ON CONFLICT (name) DO UPDATE SET title = EXCLUDED.title, embed_model = EXCLUDED.
 RETURNING id
 """
 INSERT_CHUNK = """
-INSERT INTO chunks (book_id, chunk_index, chapter, text, embed_text, pages, blocks, embedding)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+INSERT INTO chunks (book_id, chunk_index, chapter, text, pages, blocks, embedding)
+VALUES (%s, %s, %s, %s, %s, %s, %s)
 """
 
 
@@ -32,8 +32,8 @@ def load(conn: psycopg.Connection, units: list[dict], vectors: np.ndarray, model
             conn.execute("DELETE FROM chunks WHERE book_id = %s", (book_id,))
             with conn.cursor() as cur:
                 cur.executemany(INSERT_CHUNK, [
-                    (book_id, n, unit["chapter"], unit["text"], unit.get("embed_text"), unit["pages"],
-                     Jsonb(unit.get("blocks", [])), vector) for n, (unit, vector) in enumerate(rows)])
+                    (book_id, n, unit["chapter"], unit["text"], unit["pages"], Jsonb(unit.get("blocks", [])), vector)
+                    for n, (unit, vector) in enumerate(rows)])
         loaded[book] = len(rows)
     return loaded
 

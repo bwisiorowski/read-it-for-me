@@ -210,14 +210,14 @@ def test_gutenberg_markers_without_bookmarks():
     assert classify_pages(data, STATS) == ["front_matter", "body", "body", "back_matter"]
 
 
-def test_book_stats_finds_margin_indent_and_gap():
+def test_book_stats_finds_margin_and_gap():
     # two paragraphs with indented first lines, plus a smaller letter line that must not disturb them (note 14)
     xs = [64.8, 36.0, 36.0, 64.8, 36.0, 36.0]
     ys = [40.2, 61.8, 83.4, 112.2, 133.8, 155.4]
     lines = [line(BODY, x0=x, y0=y) for x, y in zip(xs, ys)]
     lines.append(line("“NASTENKA.”", x0=61.9, y0=200.0, size=10.8))
     stats = book_stats({"pages": [page(0, *lines)]})
-    assert (stats["size"], stats["margin"], stats["indent"], stats["line_gap"]) == (14.4, 36.0, 64.8, 21.6)
+    assert (stats["size"], stats["margin"], stats["line_gap"]) == (14.4, 36.0, 21.6)
 
 
 def test_book_stats_finds_right_edge_and_share_of_full_lines():

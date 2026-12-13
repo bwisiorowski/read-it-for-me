@@ -12,12 +12,11 @@ import psycopg
 from evaluation.judge import judge, supported
 from evaluation.search import QUESTIONS_PATH, evidence_match, page_match
 from rag import db, llm
-from rag.answer import answer
+from rag.answer import DEFAULT_K, answer
 from rag.retrieval import MODES
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = ROOT / "evaluation" / "results"
-DEFAULT_K = 8  # answer()'s default
 LABEL = re.compile(r"[\w.-]+")  # the label becomes a file name
 VERDICTS = ("correct", "partly", "wrong", "refused")
 COMPARED = ("verdict", "supported", "good", "refused")
@@ -191,7 +190,7 @@ def main(argv: list[str] | None = None) -> None:
         else:
             run(args.label, args.k, args.force, args.mode, args.summaries)
     except psycopg.OperationalError as e:
-        sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
+        sys.exit(db.not_reachable(e))
     except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as e:  # a missing run, no .env, Ollama
         sys.exit(str(e))
 

@@ -9,7 +9,7 @@ from rag import chunk, clean, db, ingest as ingest_module, llm, pdf, store
 from rag.ingest import ingest
 
 WHITE_NIGHTS_PDF = Path(__file__).resolve().parents[1] / "data" / "pdfs" / "white_nights.pdf"
-SETTINGS = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
+SETTINGS = {"size": 2000}
 CONN = object()
 RAW = {"schema_version": 2, "source": "a_novel.pdf", "page_count": 2, "toc": [],
        "pages": [{"page_index": 0}, {"page_index": 1}]}
@@ -70,15 +70,6 @@ def test_steps_run_in_order_on_each_others_results(calls, a_pdf):
     conn, units, vectors, model, settings = args["load"]
     assert (conn, [u["id"] for u in units], vectors.shape, model, settings) == (
         CONN, ["a_novel-0"], (1, 4), llm.EMBED_MODEL, SETTINGS)
-
-
-def test_embed_text_is_embedded_when_a_chunk_has_one(calls, a_pdf, monkeypatch):
-    units = [{"book": "a_novel", "text": "plain", "embed_text": "A Novel — One\nplain"},
-             {"book": "a_novel", "text": "no prefix"}]
-    monkeypatch.setattr(chunk, "chunk_units", lambda book, data, size: units)
-    monkeypatch.setattr(chunk, "same_text", lambda data, chunks: True)
-    ingest(a_pdf, CONN)
-    assert dict(calls)["embed"] == (["A Novel — One\nplain", "no prefix"],)
 
 
 def test_chunks_that_lose_text_stop_the_ingest_before_embedding(calls, a_pdf, monkeypatch):

@@ -6,9 +6,6 @@ from pathlib import Path
 SCHEMA_VERSION = 2  # raw JSON version this script reads
 CLEAN_SCHEMA_VERSION = 1  # clean JSON version this script writes: its own format, so not the raw number
 PAGE_NUMBER = re.compile(r"\d+|[ivxlcdm]+", re.IGNORECASE)  # 12, xiv
-MIN_INDENT = 3.0  # an indent must be at least this far right of the margin
-INDENT_TOLERANCE = 2.0  # x distance that still counts as "at the indent"
-MIN_INDENT_SHARE = 0.05  # indent must appear on at least this share of lines
 CENTER_TOLERANCE = 3.0  # points a heading's center may be off the text column's center
 HEADING_FACTOR = 1.1  # a bold line this many times the body size is a heading, wherever it sits
 DROPCAP_FACTOR = 3  # drop caps are 5x the body size here; the title page is only 2x
@@ -156,7 +153,7 @@ def text_range(data: dict, stats: dict) -> tuple[int, int]:
 
 
 def book_stats(data: dict) -> dict:
-    """Body font size, margin, indent and normal line gap, over the whole book."""
+    """Body font size, margin, normal line gap and right edge, over the whole book."""
     size = most_common(line["size"] for p in data["pages"] for line in p["lines"] if not line["bold"])
     if size is None:
         raise ValueError("no text lines (scanned PDF?)")
@@ -165,14 +162,9 @@ def book_stats(data: dict) -> dict:
     xs = [line["x0"] for page in by_page for line in page]
     gaps = [round(b["y0"] - a["y0"], 1) for page in by_page for a, b in zip(page, page[1:])]
     margin = most_common(xs)
-    indent = most_common(x for x in xs if x > margin + MIN_INDENT)
-    share = sum(abs(x - indent) <= INDENT_TOLERANCE for x in xs) / len(xs) if indent else 0.0
-    if share < MIN_INDENT_SHARE:
-        indent = None
     right_edge = most_common(line["x1"] for page in by_page for line in page)
     full = sum(line["x1"] >= right_edge - EDGE_TOLERANCE for page in by_page for line in page)
-    return {"size": size, "lines": len(xs), "margin": margin, "indent": indent,
-            "indent_share": round(share, 2), "line_gap": most_common(gaps),
+    return {"size": size, "lines": len(xs), "margin": margin, "line_gap": most_common(gaps),
             "right_edge": right_edge, "full_share": round(full / len(xs), 2)}
 
 
@@ -351,8 +343,7 @@ def print_summary(raw: dict, clean: dict) -> None:
     data, stats = remove_furniture(raw), clean["stats"]  # the pages and stats clean_raw worked from
     kinds = [page["kind"] for page in clean["pages"]]
     print(data["source"])
-    indent = f"{stats['indent']} ({stats['indent_share']:.0%} of lines)" if stats["indent"] else "none"
-    print(f"  {'body font:':13} size {stats['size']}, margin {stats['margin']}, indent {indent}, "
+    print(f"  {'body font:':13} size {stats['size']}, margin {stats['margin']}, "
           f"line gap {stats['line_gap']}, right edge {stats['right_edge']} ({stats['full_share']:.0%} of lines), "
           f"{stats['lines']} lines")
     if stats["full_share"] < MIN_FULL_SHARE:

@@ -6,13 +6,13 @@ from pathlib import Path
 import psycopg
 
 from rag import db, llm
+from rag.keyword import QUOTES
 from rag.retrieval import MODES, retrieve
 
 QUESTIONS_PATH = Path(__file__).resolve().parent / "questions.json"
 KS = (1, 3, 10)
 EVIDENCE_KS = (1, 3, 5, 8, 10)  # 8 is answer.py's k
 COLUMNS = [("page", k) for k in KS] + [("evidence", k) for k in EVIDENCE_KS]
-QUOTES = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'", "‚": "'"})
 
 
 def normalize(text: str) -> str:
@@ -79,11 +79,11 @@ def report(name: str, size: int, results: list[dict]) -> None:
 def main(modes: list[str]) -> None:
     questions = [q for q in json.loads(QUESTIONS_PATH.read_text(encoding="utf-8")) if q["evidence"]]
     with db.connect() as conn:
-        loaded = ", ".join(row[0] for row in conn.execute("SELECT DISTINCT chunk_settings->>'index' FROM books"))
+        loaded = ", ".join(row[0] for row in conn.execute("SELECT DISTINCT chunk_settings->>'size' FROM books"))
         size = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
         runs = {mode: evaluate_db(questions, conn, mode) for mode in modes}
     for mode, results in runs.items():
-        report(f"db: {loaded}, {mode}", size, results)
+        report(f"db: chunk size {loaded}, {mode}", size, results)
     print(f"\n== comparison, {len(questions)} questions with evidence")
     print(f"  {'':10}" + "".join(f"{f'evid@{k}':>9}" for k in EVIDENCE_KS))
     for mode, results in runs.items():
@@ -99,6 +99,6 @@ if __name__ == "__main__":
     try:
         main(args.mode)
     except psycopg.OperationalError as e:
-        sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
+        sys.exit(db.not_reachable(e))
     except (ValueError, OSError, RuntimeError, llm.LLMError) as e:  # a book embedded otherwise, Ollama down, no .env
         sys.exit(str(e))

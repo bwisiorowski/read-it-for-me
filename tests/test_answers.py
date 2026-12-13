@@ -84,7 +84,7 @@ QUESTIONS = [question("good"), question("right by luck"), question("partly"),
 CITES = {"good": [2], "right by luck": [1], "partly": [2], "answered, not in the book": [1]}  # [2] has the evidence
 VERDICTS = {"good": "correct", "right by luck": "correct", "partly": "partly", "refused, not in the book": "refused",
             "answered, not in the book": "wrong"}
-CHUNKS = {"when_the_sleeper_wakes": {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}}
+CHUNKS = {"when_the_sleeper_wakes": {"size": 2000}}
 GIT = {"commit": "abc123", "uncommitted_changes": True}
 
 

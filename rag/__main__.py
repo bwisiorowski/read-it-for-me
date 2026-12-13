@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> None:
         else:
             print_answer(answer(args.question, args.book, mode=args.mode, use_summaries=args.summaries))
     except psycopg.OperationalError as e:
-        sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
+        sys.exit(db.not_reachable(e))
     except (ValueError, RuntimeError, llm.LLMError, FileNotFoundError) as e:  # bad PDF or book, no .env, Ollama trouble
         sys.exit(str(e))
 

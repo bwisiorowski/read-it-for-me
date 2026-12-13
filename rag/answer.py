@@ -11,6 +11,7 @@ from rag.chunk import sentence_cuts
 from rag.retrieval import retrieve
 
 CLEAN_DIR = Path(__file__).resolve().parents[1] / "data" / "clean"
+DEFAULT_K = 8  # excerpts per question
 NOT_IN_BOOK = "NOT_IN_BOOK"
 REFUSALS = {"en": "The book does not say.", "pl": "Książka o tym nie mówi."}
 POLISH_LETTERS = re.compile(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]")  # shortcut: a Polish question without them gets English
@@ -110,7 +111,7 @@ def check(reply: str, excerpts: list[dict], names: dict[int, str], question: str
     return {"answer": reply, "refused": False, "citations": citations, "problems": problems}
 
 
-def answer(question: str, book: str, k: int = 8, conn: psycopg.Connection | None = None,
+def answer(question: str, book: str, k: int = DEFAULT_K, conn: psycopg.Connection | None = None,
            mode: str = "vector", use_summaries: bool = False) -> dict:
     """Answer from a book's k best chunks, found by retrieve() in mode: {answer, refused, citations, problems, timing}.
 
