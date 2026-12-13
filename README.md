@@ -93,13 +93,13 @@ You need Python 3.12, Docker and Ollama.
 
    Ollama is expected at `http://127.0.0.1:11434/v1`. To change that, set the environment variable `LLM_BASE_URL`; it isn't read from `.env`.
 
-6. Put a book PDF in `data/pdfs/`. The file name becomes the book's name, so `data/pdfs/my_book.pdf` is `my_book`. [Limitations](#limitations) says what the PDF needs.
+6. Create a `data/pdfs/` folder in the project root (a fresh clone doesn't have one) and put a book PDF in it. The file name becomes the book's name, so `data/pdfs/my_book.pdf` is `my_book`. [Limitations](#limitations) says what the PDF needs.
 
 7. Ingest, ask, summarize:
 
    ```
    python -m rag ingest data/pdfs/my_book.pdf
-   python -m rag ask "Who is the narrator?" --book my_book
+   python -m rag ask "Who is the main character?" --book my_book
    python -m rag summarize my_book
    python -m rag summary --book my_book
    python -m rag summary --book my_book --chapter "<chapter title>"
