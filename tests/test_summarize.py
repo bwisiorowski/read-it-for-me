@@ -8,8 +8,13 @@ from rag.store import load
 from rag.summarize import parts_of, stored_summary, summarize_book
 
 SETTINGS = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
-LEVELS = {summarize.CHUNK_SYSTEM: "chunk", summarize.CHAPTER_SYSTEM: "chapter", summarize.PART_SYSTEM: "part",
-          summarize.BOOK_SYSTEM: "book"}
+LEVELS = {summarize.CHUNK_SYSTEM: "chunk", summarize.CHAPTER_SYSTEM: "chapter", summarize.PART_SYSTEM: "part"}
+BOOK_SYSTEM = re.compile(re.escape(summarize.BOOK_SYSTEM).replace(re.escape("{chapters}"), r"\d+"))
+
+
+def level(system):
+    """The step a system prompt is for; the book's names its number of chapters."""
+    return "book" if BOOK_SYSTEM.fullmatch(system) else LEVELS[system]
 
 
 def unit(book, n, chapter, pages):
@@ -40,7 +45,7 @@ def fakes(conn, monkeypatch):
         assert fits(prompt, system, max_tokens)
         calls["generate"].append({"prompt": prompt, "system": system, "temperature": temperature,
                                   "max_tokens": max_tokens})
-        return f" {calls['prefix']}<{LEVELS[system]}: {prompt}> "
+        return f" {calls['prefix']}<{level(system)}: {prompt}> "
 
     def embed(texts):
         calls["embed"].append(list(texts))
@@ -85,14 +90,15 @@ def test_prompts_ask_for_the_text_only_at_temperature_0(conn, fakes):
     summarize_book("a_novel", conn)
     assert {call["temperature"] for call in fakes["generate"]} == {0.0}
     assert "2-3 sentences" in summarize.CHUNK_SYSTEM
-    for system in LEVELS:
+    for system in [*LEVELS, summarize.BOOK_SYSTEM]:
         for rule in ("only what the text says", "nothing you may know about the book", "language of the text"):
             assert rule in system
     for rule in ("In at most 6 sentences", "what happens in the chapter, in order", "say how the chapter ends"):
         assert rule in summarize.CHAPTER_SYSTEM
     assert "in at most 2 sentences for each chapter summary given" in summarize.PART_SYSTEM
-    for rule in ("Retell the whole story in order, in at most 2 sentences for each part given",
-                 "then one sentence on how the book ends", "no general statements about the book's themes"):
+    for rule in ("The book has {chapters} chapters. Retell the whole story in order, in about {chapters} sentences, "
+                 "about one for each chapter", "then one sentence on how the book ends",
+                 "no general statements about the book's themes"):
         assert rule in summarize.BOOK_SYSTEM
     for system in (summarize.PART_SYSTEM, summarize.BOOK_SYSTEM):
         for rule in ("never split one person into two",
@@ -100,10 +106,10 @@ def test_prompts_ask_for_the_text_only_at_temperature_0(conn, fakes):
                      "in a later one). When later summaries show it is the same person, use the name throughout.",
                      "Write your own sentences", '"The chapter ends with"'):
             assert rule in system
-    tokens = {LEVELS[call["system"]]: call["max_tokens"] for call in fakes["generate"]}  # 2 chapters, 1 part
+    tokens = {level(call["system"]): call["max_tokens"] for call in fakes["generate"]}  # 2 chapters, 1 part
     assert tokens == {"chunk": summarize.CHUNK_TOKENS, "chapter": summarize.CHAPTER_TOKENS,
                       "part": 2 * summarize.PART_TOKENS_PER_CHAPTER,
-                      "book": 1 * summarize.BOOK_TOKENS_PER_PART + summarize.BOOK_ENDING_TOKENS}
+                      "book": summarize.BOOK_MIN_TOKENS}  # 2 chapters ask for less than the minimum
 
 
 def test_each_limit_is_twice_the_most_sentences_its_prompt_allows():
@@ -111,20 +117,33 @@ def test_each_limit_is_twice_the_most_sentences_its_prompt_allows():
     assert summarize.CHUNK_TOKENS == 2 * 3 * sentence  # 2-3 sentences
     assert summarize.CHAPTER_TOKENS == 2 * 6 * sentence  # at most 6
     assert summarize.PART_TOKENS_PER_CHAPTER == 2 * 2 * sentence  # at most 2 per chapter given
-    assert summarize.BOOK_TOKENS_PER_PART == 2 * 2 * sentence  # at most 2 per part given
+    assert summarize.BOOK_TOKENS_PER_CHAPTER == 2 * 1 * sentence  # about one per chapter of the book
     assert summarize.BOOK_ENDING_TOKENS == 2 * 1 * sentence  # and one on how the book ends
+    assert summarize.BOOK_MIN_TOKENS == 2 * 6 * sentence  # a short book's retelling may run as long as a chapter's
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("level, where", [
+@pytest.mark.parametrize("count", [10, 24])  # The King in Yellow's 10 stories in 2 parts, Sleeper's 24 chapters in 3
+def test_the_book_asks_for_about_one_sentence_per_chapter_and_gets_twice_the_tokens(conn, fakes, count):
+    units = [unit("c_novel", n, f"Chapter {n + 1}", [n]) for n in range(count)]
+    load(conn, units, np.array([vector(9)] * len(units)), llm.EMBED_MODEL, SETTINGS)
+    summarize_book("c_novel", conn)  # the fake generate checks that each prompt fits the context with its max_tokens
+    [book] = [call for call in fakes["generate"] if level(call["system"]) == "book"]
+    assert (f"The book has {count} chapters. Retell the whole story in order, in about {count} sentences, about one "
+            "for each chapter, then one sentence on how the book ends.") in book["system"]
+    assert book["max_tokens"] == 2 * (count + 1) * summarize.SENTENCE_TOKENS
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("step, where", [
     ("chunk", "chunk summary of a_novel, chapter 'One', page_index 1-1"),
     ("chapter", "chapter summary of a_novel, chapter 'One'"),
     ("part", "part summary of a_novel, chapters 'One' to 'Two'"),
     ("book", "book summary of a_novel"),
 ])
-def test_a_summary_cut_off_at_its_limit_names_the_step_book_and_chapters(conn, fakes, monkeypatch, level, where):
+def test_a_summary_cut_off_at_its_limit_names_the_step_book_and_chapters(conn, fakes, monkeypatch, step, where):
     def generate(prompt, system=None, temperature=0.0, max_tokens=1024):
-        if LEVELS[system] == level:
+        if level(system) == step:
             raise llm.LLMError(f"The answer was cut off at max_tokens={max_tokens}: raise it or ask for a shorter answer")
         return "<summary>"
 
@@ -152,9 +171,9 @@ def test_a_long_book_is_retold_in_parts_that_each_fit_the_context(conn, fakes, m
 
     def generate(prompt, system=None, temperature=0.0, max_tokens=1024):
         assert fits(prompt, system, max_tokens)
-        level = LEVELS[system]
-        reply = prompt + " and then more happened" * 80 if level == "chapter" else f"<{level} {len(calls)}>"
-        calls.append((level, prompt, reply))
+        step = level(system)
+        reply = prompt + " and then more happened" * 80 if step == "chapter" else f"<{step} {len(calls)}>"
+        calls.append((step, prompt, reply))
         return reply
 
     monkeypatch.setattr(llm, "generate", generate)
@@ -196,7 +215,7 @@ def test_a_failed_run_keeps_the_old_summaries(conn, fakes, monkeypatch):
     before = rows(conn)
 
     def fail(prompt, system=None, temperature=0.0, max_tokens=1024):
-        if system == summarize.BOOK_SYSTEM:
+        if level(system) == "book":
             raise llm.LLMError("The answer was cut off at max_tokens=1500")
         return "<new>"
 
@@ -225,7 +244,7 @@ def test_stored_summary_of_the_book_or_a_chapter(conn, fakes):
 
 
 def levels_called(fakes):
-    return [LEVELS[call["system"]] for call in fakes["generate"]]
+    return [level(call["system"]) for call in fakes["generate"]]
 
 
 @pytest.mark.db

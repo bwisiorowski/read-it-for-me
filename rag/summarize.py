@@ -23,19 +23,20 @@ PART_SYSTEM = (
     "You get summaries of consecutive chapters of a book, in order. Retell what happens in them in order, in at most "
     f"2 sentences for each chapter summary given.\n{PERSONS}\n{OWN_WORDS}\n{RULES}"
 )
-BOOK_SYSTEM = (
-    "You get retellings of a book's consecutive parts, in order. Retell the whole story in order, in at most "
-    "2 sentences for each part given, then one sentence on how the book ends. Make no general statements about the "
-    f"book's themes or meaning.\n{PERSONS}\n{OWN_WORDS}\n{RULES}"
+BOOK_SYSTEM = (  # {chapters}: a collection of 10 stories needs 10 sentences, however few parts it's retold in
+    "You get retellings of a book's consecutive parts, in order. The book has {chapters} chapters. Retell the whole "
+    "story in order, in about {chapters} sentences, about one for each chapter, then one sentence on how the book "
+    f"ends. Make no general statements about the book's themes or meaning.\n{PERSONS}\n{OWN_WORDS}\n{RULES}"
 )
 # every limit is twice the most sentences its prompt allows, at about 40 tokens for a long narrative sentence;
-# a part's and the book's grow with what they're given, so a cut-off means the model wrote past its prompt
+# a part's grows with its chapters and the book's with the book's, so a cut-off means the model wrote past its prompt
 SENTENCE_TOKENS = 40
 CHUNK_TOKENS = 2 * 3 * SENTENCE_TOKENS  # 2-3 sentences
 CHAPTER_TOKENS = 2 * 6 * SENTENCE_TOKENS  # at most 6 sentences
 PART_TOKENS_PER_CHAPTER = 2 * 2 * SENTENCE_TOKENS  # at most 2 sentences for each chapter given
-BOOK_TOKENS_PER_PART = 2 * 2 * SENTENCE_TOKENS  # at most 2 sentences for each part given
+BOOK_TOKENS_PER_CHAPTER = 2 * 1 * SENTENCE_TOKENS  # about one sentence for each chapter of the book
 BOOK_ENDING_TOKENS = 2 * 1 * SENTENCE_TOKENS  # and one on how the book ends
+BOOK_MIN_TOKENS = CHAPTER_TOKENS  # "about" isn't "at most": a short book's retelling may run as long as a chapter's
 PART_CHAPTERS = 8  # chapters per part; Sleeper's 24 chapter summaries (31,000 characters) don't fit one prompt
 LEVELS = ("chunk", "chapter", "book")
 BOOK = "SELECT id FROM books WHERE name = %s"
@@ -144,9 +145,9 @@ def summarize_book(book: str, conn: psycopg.Connection, start: str = "chunk") ->
         retellings.append(summarize(PART_SYSTEM, part_prompt(part), PART_TOKENS_PER_CHAPTER * len(part),
                                     f"part summary of {book}, {span}"))
         print(f"  part {n}/{len(parts)}: {span}")
-    whole = summary("book", None, chapters, summarize(
-        BOOK_SYSTEM, "\n\n".join(retellings), BOOK_TOKENS_PER_PART * len(parts) + BOOK_ENDING_TOKENS,
-        f"book summary of {book}"))
+    book_tokens = max(BOOK_MIN_TOKENS, BOOK_TOKENS_PER_CHAPTER * len(chapters) + BOOK_ENDING_TOKENS)
+    whole = summary("book", None, chapters, summarize(  # generate() checks that prompt and limit fit the context
+        BOOK_SYSTEM.format(chapters=len(chapters)), "\n\n".join(retellings), book_tokens, f"book summary of {book}"))
     summaries.append(whole)
     texts = [embedded_text(c, n, len(chapters)) for n, c in enumerate(chapters, 1)] + [whole["text"]]
     for s, vector in zip([*chapters, whole], llm.embed(texts)):
