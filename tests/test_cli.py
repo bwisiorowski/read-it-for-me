@@ -22,6 +22,21 @@ def test_ask_takes_a_retrieval_mode():
     assert build_parser().parse_args(["ask", "?", "--book", "white_nights", "--mode", "hybrid"]).mode == "hybrid"
 
 
+def test_ask_can_search_the_summaries_too():
+    assert build_parser().parse_args(["ask", "?", "--book", "white_nights"]).summaries is False
+    assert build_parser().parse_args(["ask", "?", "--book", "white_nights", "--summaries"]).summaries is True
+
+
+def test_ask_passes_summaries_to_answer(monkeypatch, capsys):
+    calls = []
+    result = {"answer": "The book does not say.", "refused": True, "problems": [], "citations": [],
+              "timing": {"retrieve": 0.1, "generate": 1.0, "total": 1.1}}
+    monkeypatch.setattr(cli, "answer", lambda question, book, mode, use_summaries: calls.append(
+        (mode, use_summaries)) or result)
+    cli.main(["ask", "How does it end?", "--book", "white_nights", "--summaries"])
+    assert calls == [("vector", True)]
+
+
 @pytest.mark.parametrize("argv", [["ask", "How old is Nastenka?"], ["ingest"], [],
                                   ["ask", "?", "--book", "white_nights", "--mode", "fuzzy"]])
 def test_an_incomplete_command_line_fails(argv):
@@ -35,7 +50,7 @@ def test_ask_prints_what_rag_ask_printed(monkeypatch, capsys):
               "citations": [{"n": 1, "pages": ["27", "28"], "chapter": "Second Night"}],
               "timing": {"retrieve": 0.031, "generate": 0.3, "total": 0.331}}
     modes = []
-    monkeypatch.setattr(cli, "answer", lambda question, book, mode: modes.append(mode) or result)
+    monkeypatch.setattr(cli, "answer", lambda question, book, mode, use_summaries: modes.append(mode) or result)
     cli.main(["ask", "How old is Nastenka?", "--book", "white_nights", "--mode", "keyword"])
     assert modes == ["keyword"]
     assert capsys.readouterr().out == ("Nastenka is seventeen [1].\n\nSources:\n  [1] pages 27, 28, Second Night\n\n"
@@ -49,7 +64,7 @@ def test_ask_prints_what_rag_ask_printed(monkeypatch, capsys):
      "database not reachable: connection refused\nStart it with: docker compose up -d"),
 ])
 def test_errors_exit_with_their_message(monkeypatch, error, message):
-    def fail(question, book, mode):
+    def fail(question, book, mode, use_summaries):
         raise error
 
     monkeypatch.setattr(cli, "answer", fail)
@@ -60,7 +75,18 @@ def test_errors_exit_with_their_message(monkeypatch, error, message):
 
 def test_summarize_takes_a_book():
     args = build_parser().parse_args(["summarize", "white_nights"])
-    assert (args.command, args.book) == ("summarize", "white_nights")
+    assert (args.command, args.book, args.start) == ("summarize", "white_nights", "chunk")
+
+
+@pytest.mark.parametrize("level", ["chapter", "book"])
+def test_summarize_can_start_from_an_upper_level(level):
+    assert build_parser().parse_args(["summarize", "white_nights", "--from", level]).start == level
+
+
+def test_summarize_from_chunk_is_not_an_option():  # that's the whole run, without --from
+    with pytest.raises(SystemExit) as error:
+        build_parser().parse_args(["summarize", "white_nights", "--from", "chunk"])
+    assert error.value.code == 2
 
 
 def test_summary_takes_a_book_and_maybe_a_chapter():
@@ -102,11 +128,19 @@ def test_summary_prints_the_stored_summary_with_its_pages(no_database, monkeypat
     assert asked == [("white_nights", argv[1] if argv else None)]
 
 
-def test_summarize_makes_the_summaries_and_says_so(no_database, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "summarize_book", lambda book, conn: {"book": book, "chunks": 66, "chapters": 4,
-                                                                   "seconds": 312.4})
-    cli.main(["summarize", "white_nights"])
-    assert capsys.readouterr().out.endswith("white_nights: 66 chunks and 4 chapters summarized in 312 s\n")
+@pytest.mark.parametrize("argv, start, said", [
+    ([], "chunk", "white_nights: 66 chunks and 4 chapters summarized in 312 s"),
+    (["--from", "chapter"], "chapter",
+     "white_nights: 4 chapters and the book summarized again from the stored chunk summaries in 312 s"),
+    (["--from", "book"], "book", "white_nights: the book summarized again from the stored chapter summaries in 312 s"),
+])
+def test_summarize_makes_the_summaries_and_says_so(no_database, monkeypatch, capsys, argv, start, said):
+    starts = []
+    monkeypatch.setattr(cli, "summarize_book", lambda book, conn, start: starts.append(start) or {
+        "book": book, "chunks": 66, "chapters": 4, "seconds": 312.4})
+    cli.main(["summarize", "white_nights", *argv])
+    assert starts == [start]
+    assert capsys.readouterr().out.endswith(said + "\n")
 
 
 def test_ask_prints_a_summary_citation_with_its_page_range(monkeypatch, capsys):
@@ -114,7 +148,7 @@ def test_ask_prints_a_summary_citation_with_its_page_range(monkeypatch, capsys):
               "citations": [{"n": 1, "pages": ["27", "40"], "chapter": "Second Night", "summary": "chapter"},
                             {"n": 2, "pages": ["5", "56"], "chapter": None, "summary": "book"}],
               "timing": {"retrieve": 0.031, "generate": 0.3, "total": 0.331}}
-    monkeypatch.setattr(cli, "answer", lambda question, book, mode: result)
+    monkeypatch.setattr(cli, "answer", lambda question, book, mode, use_summaries: result)
     cli.main(["ask", "How often do they meet?", "--book", "white_nights"])
     out = capsys.readouterr().out
     assert "  [1] Summary of Second Night, pages 27-40\n  [2] Summary of the book, pages 5-56\n" in out

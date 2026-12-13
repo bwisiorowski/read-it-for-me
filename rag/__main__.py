@@ -21,8 +21,13 @@ def build_parser() -> argparse.ArgumentParser:
     ask_command.add_argument("question")
     ask_command.add_argument("--book", required=True, help="an ingested book, such as white_nights")
     ask_command.add_argument("--mode", choices=MODES, default="vector", help="how to find the excerpts, default vector")
+    ask_command.add_argument("--summaries", action="store_true",
+                             help="let the book's chapter and book summaries compete with its chunks (mode vector)")
     summarize_command = commands.add_parser("summarize", help="summarize an ingested book: chunks, chapters, the book")
     summarize_command.add_argument("book", help="an ingested book, such as white_nights")
+    summarize_command.add_argument("--from", dest="start", choices=("chapter", "book"), default="chunk",
+                                   help="redo only the chapters and the book, or only the book, from the stored "
+                                        "summaries below them")
     summary_command = commands.add_parser("summary", help="print a stored summary of a book or one of its chapters")
     summary_command.add_argument("--book", required=True, help="a summarized book, such as white_nights")
     summary_command.add_argument("--chapter", help="a chapter title, in any case; the whole book without it")
@@ -63,15 +68,18 @@ def main(argv: list[str] | None = None) -> None:
                           f"in {result['seconds']:.1f} s")
         elif args.command == "summarize":
             with db.connect() as conn:
-                result = summarize_book(args.book, conn)
-            print(f"{result['book']}: {result['chunks']} chunks and {result['chapters']} chapters summarized "
-                  f"in {result['seconds']:.0f} s")
+                result = summarize_book(args.book, conn, args.start)
+            done = {"chunk": f"{result['chunks']} chunks and {result['chapters']} chapters summarized",
+                    "chapter": f"{result['chapters']} chapters and the book summarized again from the stored chunk "
+                               "summaries",
+                    "book": "the book summarized again from the stored chapter summaries"}[args.start]
+            print(f"{result['book']}: {done} in {result['seconds']:.0f} s")
         elif args.command == "summary":
             with db.connect() as conn:
                 summary = stored_summary(args.book, args.chapter, conn)
             print_summary(args.book, summary)
         else:
-            print_answer(answer(args.question, args.book, mode=args.mode))
+            print_answer(answer(args.question, args.book, mode=args.mode, use_summaries=args.summaries))
     except psycopg.OperationalError as e:
         sys.exit(f"database not reachable: {e}\nStart it with: docker compose up -d")
     except (ValueError, RuntimeError, llm.LLMError, FileNotFoundError) as e:  # bad PDF or book, no .env, Ollama trouble
