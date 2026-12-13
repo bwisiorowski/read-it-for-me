@@ -8,7 +8,7 @@ import psycopg
 from rag import db, llm
 from rag.retrieval import MODES, retrieve
 
-QUESTIONS_PATH = Path(__file__).resolve().parents[1] / "eval" / "questions.json"
+QUESTIONS_PATH = Path(__file__).resolve().parent / "questions.json"
 KS = (1, 3, 10)
 EVIDENCE_KS = (1, 3, 5, 8, 10)  # 8 is answer.py's k
 COLUMNS = [("page", k) for k in KS] + [("evidence", k) for k in EVIDENCE_KS]

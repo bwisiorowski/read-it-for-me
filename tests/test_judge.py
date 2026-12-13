@@ -100,6 +100,6 @@ def ollama():
     ("What is Graham’s first name?", "The book never gives it.", "Graham [1][7]", "wrong"),
     ("What was Ostrog doing when they came to tell him Graham had arrived?", "Preparing Graham’s double.",
      "He was preparing Graham's double. [3]", "correct"),
-])  # answers from eval/answers_run1.json and answers_run2.json, verdicts from eval/manual_review.md
+])  # answers from evaluation/review/answers_run1.json and answers_run2.json, verdicts from evaluation/review/manual_review.md
 def test_real_verdicts_on_clear_cases(ollama, question, expected, answer, verdict):
     assert judge_module.judge(question, expected, answer, False)["verdict"] == verdict

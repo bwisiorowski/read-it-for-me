@@ -16,7 +16,7 @@ from rag.answer import answer
 from rag.retrieval import MODES
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS_DIR = ROOT / "eval" / "results"
+RESULTS_DIR = ROOT / "evaluation" / "results"
 DEFAULT_K = 8  # answer()'s default
 LABEL = re.compile(r"[\w.-]+")  # the label becomes a file name
 VERDICTS = ("correct", "partly", "wrong", "refused")
@@ -100,13 +100,13 @@ def git_state() -> dict:
     def git(*args: str) -> str:
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     # saved results are outputs, not code: one run's file mustn't mark the next run as uncommitted
-    status = git("status", "--porcelain", "--", ".", ":(exclude)eval/results")
+    status = git("status", "--porcelain", "--", ".", ":(exclude)evaluation/results")
     return {"commit": git("rev-parse", "HEAD"), "uncommitted_changes": bool(status)}
 
 
 def run(label: str, k: int = DEFAULT_K, force: bool = False, mode: str = "vector",
         use_summaries: bool = False) -> dict:
-    """Answer, grade and judge every eval question, print the scoreboard and save it to eval/results/<label>.json."""
+    """Answer, grade and judge every eval question, print the scoreboard and save it to evaluation/results/<label>.json."""
     if not LABEL.fullmatch(label):
         raise ValueError(f"label {label!r}: use only letters, digits, '.', '-' and '_'")
     path = RESULTS_DIR / f"{label}.json"
@@ -169,9 +169,9 @@ def compare(label_a: str, label_b: str) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Score every eval question into eval/results, or compare two runs.")
+    parser = argparse.ArgumentParser(description="Score every eval question into evaluation/results, or compare two runs.")
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--label", help="name of this run, saved to eval/results/<label>.json")
+    mode.add_argument("--label", help="name of this run, saved to evaluation/results/<label>.json")
     mode.add_argument("--compare", nargs=2, metavar=("A", "B"), help="two saved runs to compare, by label")
     parser.add_argument("--k", type=int, default=DEFAULT_K, help=f"excerpts per question, default {DEFAULT_K}")
     parser.add_argument("--force", action="store_true", help="overwrite a saved run with the same label")
