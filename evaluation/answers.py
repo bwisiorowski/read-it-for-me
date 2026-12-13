@@ -176,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--k", type=int, default=DEFAULT_K, help=f"excerpts per question, default {DEFAULT_K}")
     parser.add_argument("--force", action="store_true", help="overwrite a saved run with the same label")
     parser.add_argument("--mode", choices=MODES, default="vector", help="retrieval mode, default vector")
-    parser.add_argument("--summaries", action="store_true", help="let chapter and book summaries compete with the chunks")
+    parser.add_argument("--summaries", action="store_true", help="add up to 2 chapter or book summaries after the k chunks")
     return parser
 
 

@@ -6,6 +6,7 @@ from rag.keyword import BM25
 MODES = ("vector", "keyword", "hybrid")
 FUSION_DEPTH = 50  # how far down each ranking hybrid looks
 RRF_K = 60  # reciprocal rank fusion's usual constant
+S_SUMMARIES = 2  # use_summaries: chapter or book summaries added after the k chunks
 BOOK = "SELECT id, embed_model FROM books WHERE name = %s"
 NEAREST = """
 SELECT chunk_index, text, pages, chapter, -(embedding <#> %(query)s) AS score
@@ -72,13 +73,13 @@ def retrieve(question: str, book: str, k: int, conn: psycopg.Connection | None =
     vector: highest inner product with the question's embedding, exact search, no ANN index. keyword: highest BM25
     score over the chunk texts. hybrid: reciprocal rank fusion of the vector and keyword top 50. Each chunk is
     {"text", "pages", "chapter", "score"}, with the mode's own score. Opens a connection unless given one.
-    use_summaries also searches the book's chapter and book summaries, ranked with the chunks by vector score;
-    a summary comes with its level as "summary" and all the pages it covers.
+    use_summaries returns the same k chunks, then up to S_SUMMARIES of the book's chapter and book summaries that
+    best match the question by vector score; a summary comes with its level as "summary" and all the pages it covers.
     """
     if mode not in MODES:
         raise ValueError(f"mode {mode!r}: use one of {', '.join(MODES)}")
     if use_summaries and mode != "vector":
-        raise ValueError(f"use_summaries ranks by vector score, so it needs mode 'vector', not {mode!r}")
+        raise ValueError(f"use_summaries finds summaries by vector score, so it needs mode 'vector', not {mode!r}")
     if conn is None:
         with db.connect() as conn:
             return retrieve(question, book, k, conn, mode, use_summaries)
@@ -96,10 +97,9 @@ def retrieve(question: str, book: str, k: int, conn: psycopg.Connection | None =
     nearest = conn.execute(NEAREST, {"query": query, "book_id": book_id, "k": depth}).fetchall()
     if mode == "vector":
         results = [as_result(chunk, chunk[4]) for chunk in nearest]
-        if use_summaries:
-            params = {"query": query, "book_id": book_id, "k": k}
+        if use_summaries:  # added after the k chunks, never in place of one
+            params = {"query": query, "book_id": book_id, "k": S_SUMMARIES}
             results += [summary_result(*row) for row in conn.execute(NEAREST_SUMMARIES, params).fetchall()]
-            results = sorted(results, key=lambda r: -r["score"])[:k]  # stable: a tie keeps the chunk first
         return results
     keyword = [chunk for chunk, _ in keyword_ranking(conn, book_id, question, FUSION_DEPTH)]
     chunks = {chunk[0]: chunk for chunk in [*nearest, *keyword]}

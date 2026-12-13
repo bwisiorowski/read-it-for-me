@@ -1,4 +1,5 @@
 import itertools
+import math
 import time
 
 import psycopg
@@ -9,18 +10,33 @@ RULES = ("Summarize only what the text says. Add nothing you may know about the 
          "events or endings the text doesn't give. Write in the language of the text.")
 CHUNK_SYSTEM = f"You summarize a passage of a book in 2-3 sentences.\n{RULES}"
 CHAPTER_SYSTEM = (
-    "You get summaries of a chapter's passages, in order. In one paragraph, retell what happens in the chapter, "
+    "You get summaries of a chapter's passages, in order. In at most 6 sentences, retell what happens in the chapter, "
     f"in order, and say how the chapter ends.\n{RULES}"
 )
-BOOK_SYSTEM = (
-    "You get summaries of a book's chapters, in order. Retell the story in order, in one or two sentences for each "
-    "chapter summary. Keep track of who each person is: someone the summaries name in different ways is still one "
-    "person, so never split one person into two. Always say how the book ends. Make no general statements about the "
-    f"book's themes or meaning.\n{RULES}"
+PERSONS = (
+    "Keep track of who each person is: someone the summaries name in different ways is still one person, so never "
+    "split one person into two. A person may be described before the text names them (e.g. 'a woman' in one chapter, "
+    "named in a later one). When later summaries show it is the same person, use the name throughout."
 )
-# a sentence or two for each of Sleeper's 24 chapters needs more room than a paragraph; its chapter summaries
-# (about 23,000 characters) still fit the 8192-token context beside it
-CHUNK_TOKENS, CHAPTER_TOKENS, BOOK_TOKENS = 300, 600, 1500
+OWN_WORDS = 'Write your own sentences: don\'t copy phrases like "The chapter ends with".'
+PART_SYSTEM = (
+    "You get summaries of consecutive chapters of a book, in order. Retell what happens in them in order, in at most "
+    f"2 sentences for each chapter summary given.\n{PERSONS}\n{OWN_WORDS}\n{RULES}"
+)
+BOOK_SYSTEM = (
+    "You get retellings of a book's consecutive parts, in order. Retell the whole story in order, in at most "
+    "2 sentences for each part given, then one sentence on how the book ends. Make no general statements about the "
+    f"book's themes or meaning.\n{PERSONS}\n{OWN_WORDS}\n{RULES}"
+)
+# every limit is twice the most sentences its prompt allows, at about 40 tokens for a long narrative sentence;
+# a part's and the book's grow with what they're given, so a cut-off means the model wrote past its prompt
+SENTENCE_TOKENS = 40
+CHUNK_TOKENS = 2 * 3 * SENTENCE_TOKENS  # 2-3 sentences
+CHAPTER_TOKENS = 2 * 6 * SENTENCE_TOKENS  # at most 6 sentences
+PART_TOKENS_PER_CHAPTER = 2 * 2 * SENTENCE_TOKENS  # at most 2 sentences for each chapter given
+BOOK_TOKENS_PER_PART = 2 * 2 * SENTENCE_TOKENS  # at most 2 sentences for each part given
+BOOK_ENDING_TOKENS = 2 * 1 * SENTENCE_TOKENS  # and one on how the book ends
+PART_CHAPTERS = 8  # chapters per part; Sleeper's 24 chapter summaries (31,000 characters) don't fit one prompt
 LEVELS = ("chunk", "chapter", "book")
 BOOK = "SELECT id FROM books WHERE name = %s"
 CHUNKS = "SELECT chapter, pages, text FROM chunks WHERE book_id = %s ORDER BY chunk_index"
@@ -37,8 +53,12 @@ WHERE b.name = %s AND s.level <> 'chunk' ORDER BY s.id
 """
 
 
-def summarize(system: str, text: str, max_tokens: int) -> str:
-    return llm.generate(text, system=system, temperature=0.0, max_tokens=max_tokens).strip()
+def summarize(system: str, text: str, max_tokens: int, what: str) -> str:
+    """One summary; a failure, such as an answer cut off at max_tokens, names what was being summarized."""
+    try:
+        return llm.generate(text, system=system, temperature=0.0, max_tokens=max_tokens).strip()
+    except llm.LLMError as e:
+        raise llm.LLMError(f"{what}: {e}") from e
 
 
 def summary(level: str, chapter: str | None, parts: list[dict], text: str) -> dict:
@@ -47,15 +67,42 @@ def summary(level: str, chapter: str | None, parts: list[dict], text: str) -> di
             "last_page": max(p["last_page"] for p in parts), "text": text}
 
 
-def summarize_book(book: str, conn: psycopg.Connection, start: str = "chunk") -> dict:
-    """Summarize a loaded book's chunks, then each chapter from its chunks' summaries, then the book from the
-    chapters'; store them all in place of the book's old summaries, in one transaction: {book, chunks, chapters, seconds}.
+def part_prompt(chapters: list[dict]) -> str:
+    return "\n\n".join(f"{c['chapter']}\n{c['text']}" for c in chapters)
 
-    start "chapter" redoes the chapters and the book from the stored chunk summaries; "book" redoes only the book from
-    the stored chapter summaries. Kept summaries keep the chat model that wrote them.
+
+def fits(part: list[dict]) -> bool:
+    """Whether a part's prompt and its max_tokens fit the chat context, as generate() checks."""
+    budget = (llm.CHAT_CONTEXT - PART_TOKENS_PER_CHAPTER * len(part)) * llm.CHARS_PER_TOKEN - len(PART_SYSTEM)
+    return len(part_prompt(part)) <= budget
+
+
+def parts_of(chapters: list[dict]) -> list[list[dict]]:
+    """The chapter summaries in consecutive parts of about PART_CHAPTERS, more and smaller parts when one won't fit."""
+    count = max(1, math.ceil(len(chapters) / PART_CHAPTERS))
+    while True:
+        size = math.ceil(len(chapters) / count)
+        parts = [chapters[i:i + size] for i in range(0, len(chapters), size)]
+        if size == 1 or all(fits(part) for part in parts):
+            return parts
+        count += 1
+
+
+def embedded_text(chapter: dict, n: int, count: int) -> str:
+    """What a chapter summary is embedded as: its place in the book first, so "the end" can find the last chapter."""
+    return f"Chapter {n} of {count}{' (the last chapter)' if n == count else ''}\n{chapter['text']}"
+
+
+def summarize_book(book: str, conn: psycopg.Connection, start: str = "chunk") -> dict:
+    """Summarize a loaded book's chunks, then each chapter from its chunks' summaries, then parts of about 8 chapters
+    from theirs, then the book from the parts'; store all but the parts in place of the book's old summaries, in one
+    transaction: {book, chunks, chapters, seconds}.
+
+    start "chapter" redoes the chapters and the book from the stored chunk summaries; "book" redoes the parts and the
+    book from the stored chapter summaries. Kept summaries keep the chat model that wrote them.
     """
-    # shortcut: one call per chapter and one for the book; a chapter or book whose summaries outgrow the chat context
-    # (Second Night's 30 chunks fit easily) needs another level of grouping
+    # shortcut: one call per chapter, and the book from part retellings; a chapter whose chunk summaries outgrow the
+    # chat context (Second Night's 30 fit easily), or a book with dozens of parts, needs another level of grouping
     if start not in LEVELS:
         raise ValueError(f"start level {start!r}: use one of {', '.join(LEVELS)}")
     began = time.perf_counter()
@@ -79,17 +126,30 @@ def summarize_book(book: str, conn: psycopg.Connection, start: str = "chunk") ->
         groups = [(chapter, list(group)) for chapter, group in itertools.groupby(units, key=lambda u: u["chapter"])]
         summaries, chapters = [], []
         for n, (chapter, group) in enumerate(groups, 1):
-            parts = group if start == "chapter" else [
-                summary("chunk", chapter, [c], summarize(CHUNK_SYSTEM, c["text"], CHUNK_TOKENS)) for c in group]
-            whole = summary("chapter", chapter, parts,
-                            summarize(CHAPTER_SYSTEM, "\n\n".join(p["text"] for p in parts), CHAPTER_TOKENS))
-            summaries += [*parts, whole]
+            pieces = group if start == "chapter" else [
+                summary("chunk", chapter, [c], summarize(
+                    CHUNK_SYSTEM, c["text"], CHUNK_TOKENS,
+                    f"chunk summary of {book}, chapter {chapter!r}, page_index {c['first_page']}-{c['last_page']}"))
+                for c in group]
+            whole = summary("chapter", chapter, pieces, summarize(
+                CHAPTER_SYSTEM, "\n\n".join(p["text"] for p in pieces), CHAPTER_TOKENS,
+                f"chapter summary of {book}, chapter {chapter!r}"))
+            summaries += [*pieces, whole]
             chapters.append(whole)
             print(f"  [{n}/{len(groups)}] {chapter}: {len(group)} chunks, {time.perf_counter() - began:.0f} s")
-    text = "\n\n".join(f"{c['chapter']}\n{c['text']}" for c in chapters)
-    summaries.append(summary("book", None, chapters, summarize(BOOK_SYSTEM, text, BOOK_TOKENS)))
-    searched = [s for s in summaries if s["level"] != "chunk"]
-    for s, vector in zip(searched, llm.embed([s["text"] for s in searched])):
+    retellings = []  # a step only: neither stored nor embedded
+    parts = parts_of(chapters)
+    for n, part in enumerate(parts, 1):
+        span = f"chapters {part[0]['chapter']!r} to {part[-1]['chapter']!r}"
+        retellings.append(summarize(PART_SYSTEM, part_prompt(part), PART_TOKENS_PER_CHAPTER * len(part),
+                                    f"part summary of {book}, {span}"))
+        print(f"  part {n}/{len(parts)}: {span}")
+    whole = summary("book", None, chapters, summarize(
+        BOOK_SYSTEM, "\n\n".join(retellings), BOOK_TOKENS_PER_PART * len(parts) + BOOK_ENDING_TOKENS,
+        f"book summary of {book}"))
+    summaries.append(whole)
+    texts = [embedded_text(c, n, len(chapters)) for n, c in enumerate(chapters, 1)] + [whole["text"]]
+    for s, vector in zip([*chapters, whole], llm.embed(texts)):
         s["embedding"] = vector
     with conn.transaction():  # every model call is done: a failure above kept the old summaries
         conn.execute("DELETE FROM summaries WHERE book_id = %s", (book_id,))

@@ -22,7 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
     ask_command.add_argument("--book", required=True, help="an ingested book, such as white_nights")
     ask_command.add_argument("--mode", choices=MODES, default="vector", help="how to find the excerpts, default vector")
     ask_command.add_argument("--summaries", action="store_true",
-                             help="let the book's chapter and book summaries compete with its chunks (mode vector)")
+                             help="add up to 2 chapter or book summaries after the chunks (mode vector)")
     summarize_command = commands.add_parser("summarize", help="summarize an ingested book: chunks, chapters, the book")
     summarize_command.add_argument("book", help="an ingested book, such as white_nights")
     summarize_command.add_argument("--from", dest="start", choices=("chapter", "book"), default="chunk",

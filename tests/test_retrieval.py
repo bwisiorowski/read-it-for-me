@@ -143,20 +143,28 @@ def add_summary(conn, book, level, chapter, first, last, text, embedding):
 
 
 @pytest.mark.db
-def test_use_summaries_ranks_chunks_and_chapter_and_book_summaries_together(loaded):
+@pytest.mark.parametrize("k", [3, 10])
+def test_use_summaries_keeps_the_k_chunks_and_adds_the_2_best_summaries_after_them(loaded, k):
     add_summary(loaded, "a_novel", "chapter", "One", 1, 2, "a chapter summary", vector(0.6, 0.8))  # the query itself
-    add_summary(loaded, "a_novel", "book", None, 1, 5, "the book summary", vector(0, 0, 1))
+    add_summary(loaded, "a_novel", "chapter", "Two", 3, 4, "another chapter summary", vector(0.6, 0.7))
+    add_summary(loaded, "a_novel", "book", None, 1, 5, "the book summary", vector(0, 0, 1))  # third best: left out
     add_summary(loaded, "a_novel", "chunk", "One", 4, 4, "a chunk summary, never searched", None)
     add_summary(loaded, "b_novel", "chapter", "One", 3, 3, "another book's summary", vector(0.6, 0.8))
-    top = retrieve("any question", "a_novel", 3, loaded, use_summaries=True)
-    assert top[0] == {"text": "a chapter summary", "pages": [1, 2], "chapter": "One", "score": pytest.approx(1.0),
-                      "summary": "chapter"}
-    assert [r["text"] for r in top[1:]] == ["closest", "same as closest"]
-    everything = retrieve("any question", "a_novel", 10, loaded, use_summaries=True)
-    assert [r["text"] for r in everything] == ["a chapter summary", "closest", "same as closest", "close match",
-                                               "far away", "the book summary"]  # a tie at 0: the chunk first
-    assert (everything[-1]["pages"], everything[-1]["chapter"]) == ([1, 2, 3, 4, 5], None)
-    assert all("summary" not in r for r in retrieve("any question", "a_novel", 10, loaded))  # off by default
+    chunks = retrieve("any question", "a_novel", k, loaded)
+    with_summaries = retrieve("any question", "a_novel", k, loaded, use_summaries=True)
+    assert with_summaries[:len(chunks)] == chunks  # exactly what vector search returns without summaries
+    added = with_summaries[len(chunks):]
+    assert len(added) == retrieval.S_SUMMARIES == 2
+    assert added[0] == {"text": "a chapter summary", "pages": [1, 2], "chapter": "One", "score": pytest.approx(1.0),
+                        "summary": "chapter"}
+    assert (added[1]["text"], added[1]["pages"], added[1]["summary"]) == ("another chapter summary", [3, 4], "chapter")
+    assert all("summary" not in r for r in chunks)
+
+
+@pytest.mark.db
+def test_use_summaries_adds_none_when_the_book_has_none(loaded):
+    assert retrieve("any question", "a_novel", 3, loaded, use_summaries=True) == retrieve("any question", "a_novel", 3,
+                                                                                         loaded)
 
 
 def test_use_summaries_needs_the_vector_mode():

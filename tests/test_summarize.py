@@ -1,12 +1,15 @@
+import re
+
 import numpy as np
 import pytest
 
 from rag import llm, summarize
 from rag.store import load
-from rag.summarize import stored_summary, summarize_book
+from rag.summarize import parts_of, stored_summary, summarize_book
 
 SETTINGS = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
-LEVELS = {summarize.CHUNK_SYSTEM: "chunk", summarize.CHAPTER_SYSTEM: "chapter", summarize.BOOK_SYSTEM: "book"}
+LEVELS = {summarize.CHUNK_SYSTEM: "chunk", summarize.CHAPTER_SYSTEM: "chapter", summarize.PART_SYSTEM: "part",
+          summarize.BOOK_SYSTEM: "book"}
 
 
 def unit(book, n, chapter, pages):
@@ -23,12 +26,18 @@ def vector(i):
     return row
 
 
+def fits(prompt, system, max_tokens):
+    """What llm.generate() checks before it sends a prompt."""
+    return len(prompt) + len(system) <= (llm.CHAT_CONTEXT - max_tokens) * llm.CHARS_PER_TOKEN
+
+
 @pytest.fixture
 def fakes(conn, monkeypatch):
     """The two books' chunks loaded, and generate and embed faked: a summary is "<level: its input>"."""
     calls = {"generate": [], "embed": [], "prefix": ""}
 
     def generate(prompt, system=None, temperature=0.0, max_tokens=1024):
+        assert fits(prompt, system, max_tokens)
         calls["generate"].append({"prompt": prompt, "system": system, "temperature": temperature,
                                   "max_tokens": max_tokens})
         return f" {calls['prefix']}<{LEVELS[system]}: {prompt}> "
@@ -51,7 +60,8 @@ def rows(conn, book="a_novel"):
 
 ONE = "<chapter: <chunk: a_novel text 0>\n\n<chunk: a_novel text 1>>"
 TWO = "<chapter: <chunk: a_novel text 2>>"
-BOOK = f"<book: One\n{ONE}\n\nTwo\n{TWO}>"
+PART = f"<part: One\n{ONE}\n\nTwo\n{TWO}>"
+BOOK = f"<book: {PART}>"
 
 
 @pytest.mark.db
@@ -63,7 +73,7 @@ def test_chunks_then_chapters_then_the_book_with_their_page_ranges(conn, fakes):
         ("chapter", "One", 1, 2, ONE, False, llm.CHAT_MODEL),
         ("chunk", "Two", 3, 4, "<chunk: a_novel text 2>", True, llm.CHAT_MODEL),
         ("chapter", "Two", 3, 4, TWO, False, llm.CHAT_MODEL),
-        ("book", None, 1, 4, BOOK, False, llm.CHAT_MODEL),
+        ("book", None, 1, 4, BOOK, False, llm.CHAT_MODEL),  # the part retelling is only a step: not stored
     ]
     assert {key: result[key] for key in ("book", "chunks", "chapters")} == {"book": "a_novel", "chunks": 3,
                                                                            "chapters": 2}
@@ -78,24 +88,96 @@ def test_prompts_ask_for_the_text_only_at_temperature_0(conn, fakes):
     for system in LEVELS:
         for rule in ("only what the text says", "nothing you may know about the book", "language of the text"):
             assert rule in system
-    for rule in ("one paragraph", "what happens in the chapter, in order", "say how the chapter ends"):
+    for rule in ("In at most 6 sentences", "what happens in the chapter, in order", "say how the chapter ends"):
         assert rule in summarize.CHAPTER_SYSTEM
-    for rule in ("Retell the story in order", "one or two sentences for each chapter summary",
-                 "never split one person into two", "Always say how the book ends",
-                 "no general statements about the book's themes"):
+    assert "in at most 2 sentences for each chapter summary given" in summarize.PART_SYSTEM
+    for rule in ("Retell the whole story in order, in at most 2 sentences for each part given",
+                 "then one sentence on how the book ends", "no general statements about the book's themes"):
         assert rule in summarize.BOOK_SYSTEM
-    tokens = {LEVELS[call["system"]]: call["max_tokens"] for call in fakes["generate"]}
+    for system in (summarize.PART_SYSTEM, summarize.BOOK_SYSTEM):
+        for rule in ("never split one person into two",
+                     "A person may be described before the text names them (e.g. 'a woman' in one chapter, named "
+                     "in a later one). When later summaries show it is the same person, use the name throughout.",
+                     "Write your own sentences", '"The chapter ends with"'):
+            assert rule in system
+    tokens = {LEVELS[call["system"]]: call["max_tokens"] for call in fakes["generate"]}  # 2 chapters, 1 part
     assert tokens == {"chunk": summarize.CHUNK_TOKENS, "chapter": summarize.CHAPTER_TOKENS,
-                      "book": summarize.BOOK_TOKENS}
-    assert summarize.BOOK_TOKENS > summarize.CHAPTER_TOKENS  # a sentence or two per chapter is longer than a paragraph
+                      "part": 2 * summarize.PART_TOKENS_PER_CHAPTER,
+                      "book": 1 * summarize.BOOK_TOKENS_PER_PART + summarize.BOOK_ENDING_TOKENS}
+
+
+def test_each_limit_is_twice_the_most_sentences_its_prompt_allows():
+    sentence = summarize.SENTENCE_TOKENS
+    assert summarize.CHUNK_TOKENS == 2 * 3 * sentence  # 2-3 sentences
+    assert summarize.CHAPTER_TOKENS == 2 * 6 * sentence  # at most 6
+    assert summarize.PART_TOKENS_PER_CHAPTER == 2 * 2 * sentence  # at most 2 per chapter given
+    assert summarize.BOOK_TOKENS_PER_PART == 2 * 2 * sentence  # at most 2 per part given
+    assert summarize.BOOK_ENDING_TOKENS == 2 * 1 * sentence  # and one on how the book ends
 
 
 @pytest.mark.db
-def test_only_chapter_and_book_summaries_are_embedded(conn, fakes):
+@pytest.mark.parametrize("level, where", [
+    ("chunk", "chunk summary of a_novel, chapter 'One', page_index 1-1"),
+    ("chapter", "chapter summary of a_novel, chapter 'One'"),
+    ("part", "part summary of a_novel, chapters 'One' to 'Two'"),
+    ("book", "book summary of a_novel"),
+])
+def test_a_summary_cut_off_at_its_limit_names_the_step_book_and_chapters(conn, fakes, monkeypatch, level, where):
+    def generate(prompt, system=None, temperature=0.0, max_tokens=1024):
+        if LEVELS[system] == level:
+            raise llm.LLMError(f"The answer was cut off at max_tokens={max_tokens}: raise it or ask for a shorter answer")
+        return "<summary>"
+
+    monkeypatch.setattr(llm, "generate", generate)
+    with pytest.raises(llm.LLMError, match=re.escape(f"{where}: The answer was cut off at max_tokens=")):
+        summarize_book("a_novel", conn)
+    assert rows(conn) == []  # nothing stored
+
+
+@pytest.mark.db
+def test_chapter_position_is_embedded_but_not_stored_or_shown(conn, fakes):
     summarize_book("a_novel", conn)
-    assert fakes["embed"] == [[ONE, TWO, BOOK]]
+    assert fakes["embed"] == [[f"Chapter 1 of 2\n{ONE}", f"Chapter 2 of 2 (the last chapter)\n{TWO}", BOOK]]
     stored = conn.execute("SELECT embedding FROM summaries WHERE embedding IS NOT NULL ORDER BY id").fetchall()
     assert np.array_equal(np.array([row[0].to_numpy() for row in stored]), np.array([vector(i) for i in range(3)]))
+    assert [row[4] for row in rows(conn) if row[0] == "chapter"] == [ONE, TWO]
+    assert stored_summary("a_novel", "Two", conn)["text"] == TWO
+
+
+@pytest.mark.db
+def test_a_long_book_is_retold_in_parts_that_each_fit_the_context(conn, fakes, monkeypatch):
+    units = [unit("c_novel", n, f"Chapter {n + 1}", [n]) for n in range(24)]
+    load(conn, units, np.array([vector(9)] * len(units)), llm.EMBED_MODEL, SETTINGS)
+    calls = []
+
+    def generate(prompt, system=None, temperature=0.0, max_tokens=1024):
+        assert fits(prompt, system, max_tokens)
+        level = LEVELS[system]
+        reply = prompt + " and then more happened" * 80 if level == "chapter" else f"<{level} {len(calls)}>"
+        calls.append((level, prompt, reply))
+        return reply
+
+    monkeypatch.setattr(llm, "generate", generate)
+    summarize_book("c_novel", conn)
+    chapters = [reply for level, _, reply in calls if level == "chapter"]
+    assert len("\n\n".join(chapters)) > llm.CHAT_CONTEXT * llm.CHARS_PER_TOKEN  # more than the whole context holds
+    parts = [(prompt, reply) for level, prompt, reply in calls if level == "part"]
+    assert [re.findall(r"^Chapter \d+$", prompt, re.M) for prompt, _ in parts] == [
+        [f"Chapter {n}" for n in range(first, first + 8)] for first in (1, 9, 17)]
+    assert [level for level, _, _ in calls][-1:] == ["book"] and [level for level, _, _ in calls].count("book") == 1
+    assert calls[-1][1] == "\n\n".join(reply for _, reply in parts)
+
+
+def test_parts_hold_about_8_consecutive_chapters_and_split_finer_when_they_dont_fit():
+    short = [{"chapter": f"Chapter {n}", "text": "x" * 100} for n in range(1, 25)]
+    assert [[c["chapter"] for c in part] for part in parts_of(short)] == [
+        [f"Chapter {n}" for n in range(first, first + 8)] for first in (1, 9, 17)]
+    assert [len(part) for part in parts_of(short[:4])] == [4]
+    long = [{"chapter": f"Chapter {n}", "text": "x" * 6000} for n in range(1, 25)]  # 8 of these don't fit
+    parts = parts_of(long)
+    assert sum(parts, []) == long and len(parts) > 3
+    assert all(fits(summarize.part_prompt(part), summarize.PART_SYSTEM,
+                    summarize.PART_TOKENS_PER_CHAPTER * len(part)) for part in parts)
 
 
 @pytest.mark.db
@@ -115,7 +197,7 @@ def test_a_failed_run_keeps_the_old_summaries(conn, fakes, monkeypatch):
 
     def fail(prompt, system=None, temperature=0.0, max_tokens=1024):
         if system == summarize.BOOK_SYSTEM:
-            raise llm.LLMError("The answer was cut off at max_tokens=600")
+            raise llm.LLMError("The answer was cut off at max_tokens=1500")
         return "<new>"
 
     monkeypatch.setattr(llm, "generate", fail)
@@ -153,7 +235,7 @@ def test_from_chapter_redoes_chapters_and_book_from_the_stored_chunk_summaries(c
     fakes.update(prefix="new ", generate=[], embed=[])
     monkeypatch.setattr(llm, "CHAT_MODEL", "a-newer-model")
     result = summarize_book("a_novel", conn, start="chapter")
-    assert levels_called(fakes) == ["chapter", "chapter", "book"]
+    assert levels_called(fakes) == ["chapter", "chapter", "part", "book"]
     assert fakes["generate"][0]["prompt"] == "<chunk: a_novel text 0>\n\n<chunk: a_novel text 1>"  # as stored
     assert [(level, text.startswith("new "), model) for level, _, _, _, text, _, model in rows(conn)] == [
         ("chunk", False, first_model), ("chunk", False, first_model), ("chapter", True, "a-newer-model"),
@@ -164,15 +246,16 @@ def test_from_chapter_redoes_chapters_and_book_from_the_stored_chunk_summaries(c
 
 
 @pytest.mark.db
-def test_from_book_redoes_only_the_book_from_the_stored_chapter_summaries(conn, fakes):
+def test_from_book_redoes_the_parts_and_the_book_from_the_stored_chapter_summaries(conn, fakes):
     summarize_book("a_novel", conn)
     before = rows(conn)
     fakes.update(prefix="new ", generate=[], embed=[])
     summarize_book("a_novel", conn, start="book")
-    assert levels_called(fakes) == ["book"]
+    assert levels_called(fakes) == ["part", "book"]
     assert fakes["generate"][0]["prompt"] == f"One\n{ONE}\n\nTwo\n{TWO}"
     after = rows(conn)
-    assert after[:-1] == before[:-1] and after[-1][:4] == before[-1][:4] and after[-1][4] == "new " + BOOK
+    assert after[:-1] == before[:-1] and after[-1][:4] == before[-1][:4]
+    assert after[-1][4] == f"new <book: new {PART}>"
 
 
 @pytest.mark.db

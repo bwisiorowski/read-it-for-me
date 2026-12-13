@@ -5,6 +5,7 @@ import requests
 from rag import answer as answer_module
 from rag import db, llm
 from rag.answer import NOT_IN_BOOK, REFUSALS, answer, page_name, page_names
+from rag.chunk import DEFAULT_SIZE
 
 EXCERPTS = [
     {"text": "“I have had no sleep—no sleep at all for six nights.”", "pages": [6, 7], "chapter": "CHAPTER I. INSOMNIA",
@@ -100,6 +101,22 @@ def test_a_summary_excerpt_is_labeled_and_cited_with_its_page_range(fake, monkey
         {"n": 2, "pages": ["7", "34"], "chapter": None, "summary": "book"},
     ]
     assert result["problems"] == []
+
+
+def test_summaries_after_8_full_chunks_are_numbered_9_and_10_and_the_prompt_still_fits(fake, monkeypatch):
+    chunk = {"text": "x" * DEFAULT_SIZE, "pages": [6, 7], "chapter": "CHAPTER I. INSOMNIA", "score": 0.5}
+    # longer than a chapter summary's 480-token limit or Sleeper's 560-token book limit allows
+    summaries = [{**SUMMARIES[0], "text": "y" * 3000}, {**SUMMARIES[1], "text": "z" * 3000}]
+    monkeypatch.setattr(answer_module, "retrieve",
+                        lambda question, book, k, conn, mode, use_summaries: [chunk] * k + summaries)
+    monkeypatch.setattr(answer_module, "page_names", lambda book: {i: str(i + 1) for i in range(40)})
+    fake["reply"] = "He slept two centuries [10]."
+    result = answer("How long does Graham sleep?", "when_the_sleeper_wakes", k=8, conn=CONN, use_summaries=True)
+    call = fake["generate"]
+    assert "[9] Summary of CHAPTER I. INSOMNIA, pages 7-8\n" in call["prompt"]
+    assert "[10] Summary of the book, pages 7-34\n" in call["prompt"]
+    assert len(call["prompt"]) + len(call["system"]) <= (llm.CHAT_CONTEXT - call["max_tokens"]) * llm.CHARS_PER_TOKEN
+    assert (result["citations"][0]["n"], result["problems"]) == (10, [])
 
 
 def test_a_one_page_summary_is_cited_with_one_page(fake, monkeypatch):
