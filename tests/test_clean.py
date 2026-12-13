@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from rag.clean import (book_stats, chapter_starts, chars, classify_pages, clean_book, clean_raw, ends_mid_paragraph,
-                       is_blank, join_drop_cap, join_lines, join_wrapped_headings, load_raw, page_blocks,
-                       print_summary, reading_order, remove_furniture, split_paragraphs, tag_line)
+                       is_blank, is_contents, join_drop_cap, join_lines, join_wrapped_headings, load_raw, page_blocks,
+                       print_summary, reading_order, remove_furniture, split_paragraphs, tag_line, text_range)
 
 WHITE_NIGHTS_RAW = Path(__file__).resolve().parents[1] / "data" / "raw" / "white_nights.json"
 
@@ -148,6 +148,34 @@ def test_prose_page_with_two_title_lines_is_not_contents():
         page(1, line("Morning"), *[line(BODY) for _ in range(6)], line("Evening")),
     ]}
     assert classify_pages(data, STATS) == ["body", "body"]
+
+
+# a story collection: each story's sections are bookmarked "I", "II", ... (The King in Yellow, idx 197)
+STORY_TITLES = ["The Repairer of Reputations", "I", "II", "The Mask", "I", "II", "Rue Barrée", "I", "II"]
+STORY_START = page(0, heading("RUE BARRÉE"), line("“A line of verse for an epigraph,", x0=150.0),
+                   line("and its poet.”", x0=150.0), heading("I"), line(BODY), line(BODY))
+STORY_CONTENTS = page(0, line("CONTENTS", bold=True), line("THE REPAIRER OF REPUTATIONS 1"), line("THE MASK 61"),
+                      line("RUE BARRÉE 197"))
+
+
+@pytest.mark.parametrize("p, titles, expected", [
+    (STORY_START, STORY_TITLES, False),  # "I" is a section heading in the text, not a contents entry
+    (STORY_START, ["Rue Barrée", "Rue Barrée"], False),  # a title bookmarked twice is still one entry
+    (STORY_CONTENTS, STORY_TITLES, True),
+])
+def test_is_contents_counts_each_distinct_title_once_and_skips_numerals(p, titles, expected):
+    assert is_contents(p, titles) == expected
+
+
+def test_contents_like_page_after_the_first_chapter_does_not_move_the_start():
+    data = {"toc": [[1, "Chapter One", 2], [1, "Chapter Two", 4]], "pages": [
+        page(0, line("Chapter One 1"), line("Chapter Two 9")),
+        page(1, heading("Chapter One"), line(BODY)),
+        page(2, line("Chapter One"), line("Chapter Two"), line(BODY)),  # looks like contents, but it's in the story
+        page(3, heading("Chapter Two"), line(BODY)),
+    ]}
+    assert text_range(data, STATS) == (1, 3)
+    assert chapter_starts(data, STATS) == [("Chapter One", 1), ("Chapter Two", 3)]
 
 
 def test_gutenberg_markers_set_front_and_back_matter():

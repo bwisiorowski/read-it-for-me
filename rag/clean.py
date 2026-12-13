@@ -116,7 +116,9 @@ def heading_texts(page: dict, stats: dict) -> set[str]:
 def is_contents(page: dict, titles: list[str]) -> bool:
     """True if a good share of the page's lines are bookmark titles, which may wrap or end in a page number."""
     text = "\n".join(line["text"] for line in reading_order(page["lines"]))
-    patterns = [r"\s+".join(map(re.escape, title.split())) for title in titles]
+    # a title bookmarked twice is one entry; "I" or "12" also matches section headings in the text
+    distinct = {norm(title) for title in titles if not PAGE_NUMBER.fullmatch(title.strip(" ."))}
+    patterns = [r"\s+".join(map(re.escape, title.split())) for title in distinct]
     entries = sum(re.search(rf"^\W*{p}[\s.\d]*$", text, re.IGNORECASE | re.MULTILINE) is not None for p in patterns)
     return entries >= MIN_TOC_ENTRIES and entries >= MIN_TOC_SHARE * len(page["lines"])
 
@@ -142,10 +144,15 @@ def contents_pages(data: dict) -> set[int]:
     return {p["page_index"] for p in data["pages"][start:end + 1] if is_contents(p, titles)}
 
 
-def text_range(data: dict) -> tuple[int, int]:
+def text_range(data: dict, stats: dict) -> tuple[int, int]:
     """First and last page chapters can be on: after the contents, inside the Gutenberg markers."""
     start, end = gutenberg_range(data["pages"])
-    return max(contents_pages(data), default=start - 1) + 1, end
+    toc = contents_pages(data)
+    if not toc:
+        return start, end
+    # a contents-like page after the first chapter is in the text, so it doesn't move the start
+    first_chapter = min((i for _, i in heading_bookmarks(data, stats) if i > min(toc)), default=end + 1)
+    return max(i for i in toc if i < first_chapter) + 1, end
 
 
 def book_stats(data: dict) -> dict:
@@ -169,10 +176,9 @@ def book_stats(data: dict) -> dict:
             "right_edge": right_edge, "full_share": round(full / len(xs), 2)}
 
 
-def chapter_starts(data: dict, stats: dict) -> list[tuple[str, int]]:
+def heading_bookmarks(data: dict, stats: dict) -> list[tuple[str, int]]:
     """(title, page_index) of level-1 TOC entries that are a heading on their target page or the first non-blank page after it."""
     pages = data["pages"]
-    first, last = text_range(data)
     starts = []
     for level, title, page in data["toc"]:
         if level != 1:
@@ -180,14 +186,20 @@ def chapter_starts(data: dict, stats: dict) -> list[tuple[str, int]]:
         i = page - 1  # TOC pages are 1-based
         while 0 <= i < len(pages) and is_blank(pages[i]) and norm(title) not in heading_texts(pages[i], stats):
             i += 1
-        if first <= i <= last and norm(title) in heading_texts(pages[i], stats):
+        if 0 <= i < len(pages) and norm(title) in heading_texts(pages[i], stats):
             starts.append((title, i))
     return starts
 
 
+def chapter_starts(data: dict, stats: dict) -> list[tuple[str, int]]:
+    """The heading bookmarks between the contents and the end of the book."""
+    first, last = text_range(data, stats)
+    return [(title, i) for title, i in heading_bookmarks(data, stats) if first <= i <= last]
+
+
 def classify_pages(data: dict, stats: dict) -> list[str]:
     """Return a kind per page: blank, toc, front_matter, body or back_matter."""
-    first, last = text_range(data)
+    first, last = text_range(data, stats)
     toc = contents_pages(data)
     chapters = {i for _, i in chapter_starts(data, stats)}
     first_chapter = min(chapters, default=first)
