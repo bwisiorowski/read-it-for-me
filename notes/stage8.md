@@ -82,6 +82,37 @@ The rule was set before the summaries2 run: endings better, and no detail losses
 - **Route whole-book questions directly:** Send "how does it end" and "what is the book about" questions to the last chapter's and the book's summaries, instead of searching.
 - **Check summaries against the text** before using them.
 
-## Status
+## Third book: The King in Yellow
 
-Stage 8 is done. Next is v1: a new book, more questions, a README and a LICENSE.
+The new book is a collection of 10 stories. Ingesting and summarizing it showed a cleaning bug, a summary limit that was too low, and a limit of the summary prompts.
+
+### Contents detection (`rag/clean.py`)
+
+- **The bug:** Each story's sections are bookmarked "I", "II", "III", so the bookmark list has many duplicate titles ("I" 8 times, "II" 8 times). Each duplicate counted as its own contents entry, so idx 197 was taken for a contents page. That page is the start of "RUE BARRÉE": its title, an epigraph and the section heading "I".
+- **Effect:** The text starts after the last contents page, so pages 4-196 became front matter, no chapters were found, and only 32 chunks were stored.
+- **Fix:**
+  - Each distinct title counts once.
+  - Titles that are only a roman numeral or a number are ignored.
+  - A contents-like page after the first chapter doesn't move the start of the text.
+- **Result:** contents [3], front matter [0, 1, 2, 4], body 216 pages (5-220), back matter 221-231, 10 chapters (the stories), 286 chunks. White Nights and When the Sleeper Wakes give identical clean JSON before and after the fix.
+- **Known limit:** idx 4 is "Cassilda's Song", the book's epigraph poem. It comes before the first story, so it's front matter and isn't searched.
+- **Page numbers:** The PDF has no printed page numbers, so citations show the PDF page.
+
+### Book summary length
+
+- **The failure:** "The answer was cut off at max_tokens=400". The book's length and limit were based on the number of parts (2 here), but a collection of 10 stories needs about one sentence per story.
+- **Fix:** The book's length and max_tokens now scale with the number of chapters. The prompt asks for about one sentence per chapter, then one on how the book ends. The limit is 80 tokens per chapter plus 80, and at least 480. This replaces the book row in the table above.
+- **Time:** Summarizing the book took about 8 minutes for 286 chunks.
+
+### Summary quality, read by hand
+
+- **Good:** Each of the 10 stories is summarized separately and in order, with the right characters.
+- **Error 1, "The Mask":** The summary says Geneviève and Boris die. In the book Boris dies, but Geneviève is turned to marble and comes back to life. The summary itself mentions her statue coming to life.
+- **Error 2, the ending:** The last sentence, "The book ends with the narrator's descent into madness", is invented. The book ends with "Rue Barrée" (Selby and the rose), which the summary describes just before.
+- **Finding:** The rule "always say how the book ends" works for novels. A story collection has no single ending, so the rule pushes the model to invent one.
+- **Idea for v2:** Recognize story collections and summarize them as a list of stories.
+
+### A test question
+
+- **"Who is Mr. Wilde?":** The answer is accurate: the repairer of reputations, his artificial ears and maimed hand, the manuscript of the Imperial Dynasty of America, and Vance. It cites pages 15-39 of "The Repairer of Reputations".
+- **Citations:** It puts all its citations at the end, which gives 4 "sentence without a citation" warnings. This is the known weakness from Stage 5.
