@@ -44,7 +44,7 @@ You need Python 3.12, Docker and Ollama.
 1. Clone the repository:
 
    ```
-   git clone <repository-url> read-it-for-me
+   git clone https://github.com/bwisiorowski/read-it-for-me
    cd read-it-for-me
    ```
 

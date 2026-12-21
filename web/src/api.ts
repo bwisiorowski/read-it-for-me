@@ -1,6 +1,8 @@
 import type { components } from './schema.ts'
 
+export type Answer = components['schemas']['Answer']
 export type Book = components['schemas']['Book']
+export type Citation = components['schemas']['Citation']
 export type Job = components['schemas']['Job']
 type ValidationError = components['schemas']['ValidationError']
 
@@ -20,9 +22,25 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
+// the CLI names a book after its file, so a name can hold a # or a %
+const bookPath = (book: string) => `/api/books/${encodeURIComponent(book)}`
+
 export const getBooks = () => request<Book[]>('/api/books')
 export const getJob = (id: string) => request<Job>(`/api/jobs/${id}`)
 export const uploadBook = (form: FormData) => request<Job>('/api/books', { method: 'POST', body: form })
+export const askBook = (book: string, question: string) =>
+  request<Answer>(`${bookPath(book)}/ask`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  })
+export const pdfUrl = (book: string, pageIndex: number) => `${bookPath(book)}/pdf#page=${pageIndex + 1}`
+
+// worded as the CLI prints it
+export function citationLabel({ n, pages, chapter }: Citation): string {
+  const label = `[${n}] ${pages.length === 1 ? 'page' : 'pages'} ${pages.join(', ')}`
+  return chapter ? `${label}, ${chapter}` : label
+}
 
 export async function waitForJob(job: Job, onChange: (job: Job) => void, interval = 1000): Promise<Job> {
   while (job.status === 'queued' || job.status === 'running') {

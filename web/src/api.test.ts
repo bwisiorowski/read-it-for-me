@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { errorMessage, request, waitForJob, type Job } from './api.ts'
+import { citationLabel, errorMessage, pdfUrl, request, waitForJob, type Citation, type Job } from './api.ts'
 
 const job = (status: Job['status']): Job => ({ id: 'abc', book: 'white_nights', status, result: null, error: null })
 
@@ -41,4 +41,19 @@ test('a finished job is not polled', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(job('done')))
   assert.equal((await waitForJob(job('failed'), () => {}, 0)).status, 'failed')
   assert.equal(fetch.mock.callCount(), 0)
+})
+
+const citation: Citation = { n: 2, pages: ['27', '28'], page_index: 26, chapter: 'Second Night' }
+
+test('a citation reads as it does in the CLI', () => {
+  assert.equal(citationLabel(citation), '[2] pages 27, 28, Second Night')
+  assert.equal(citationLabel({ ...citation, pages: ['27'], chapter: null }), '[2] page 27')
+})
+
+test('a citation opens the PDF at its first page', () => {
+  assert.equal(pdfUrl('white_nights', citation.page_index), '/api/books/white_nights/pdf#page=27')
+})
+
+test("a book's name is escaped in its address", () => {
+  assert.equal(pdfUrl('100%_c#', 0), '/api/books/100%25_c%23/pdf#page=1')
 })

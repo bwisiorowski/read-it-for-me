@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { getBooks, type Book } from './api.ts'
+import Ask from './Ask.tsx'
 import Upload from './Upload.tsx'
 
 function App() {
   const [books, setBooks] = useState<Book[]>()
+  const [selected, setSelected] = useState<Book>()
   const [error, setError] = useState('')
 
   function load() {
@@ -35,7 +37,9 @@ function App() {
           <tbody>
             {books.map((book) => (
               <tr key={book.name}>
-                <td>{book.title}</td>
+                <td>
+                  <button onClick={() => setSelected(book)}>{book.title}</button>
+                </td>
                 <td>{book.chunks}</td>
                 <td>{book.summarized ? 'yes' : 'not yet'}</td>
               </tr>
@@ -43,6 +47,7 @@ function App() {
           </tbody>
         </table>
       )}
+      {selected && <Ask key={selected.name} book={selected} />}
       <Upload onDone={load} />
     </main>
   )

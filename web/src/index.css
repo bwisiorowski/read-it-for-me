@@ -30,6 +30,36 @@ form {
   margin-top: 2rem;
 }
 
+label,
+input {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0;
+  list-style: none;
+}
+
+.citations a {
+  display: block;
+  padding: 0.1rem 0.7rem;
+  border: 1px solid #8888;
+  border-radius: 1rem;
+  text-decoration: none;
+}
+
+.citations a:hover {
+  background: #8882;
+}
+
+[role='status'] {
+  white-space: pre-line; /* an answer can have paragraphs */
+}
+
 [role='alert'] {
   color: #d33;
 }
