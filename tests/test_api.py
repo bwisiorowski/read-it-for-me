@@ -1,4 +1,7 @@
 import json
+import threading
+import time
+from contextlib import nullcontext
 
 import numpy as np
 import psycopg
@@ -117,6 +120,84 @@ def test_pdf_of_a_missing_book_or_file_is_not_found(client, monkeypatch, tmp_pat
     monkeypatch.setattr(main_module, "PDF_DIR", tmp_path)
     response = client.get(f"/api/books/{book}/pdf")
     assert (response.status_code, response.json()) == (404, {"detail": message})
+
+
+@pytest.fixture
+def summarizing(monkeypatch):
+    """No jobs yet, and summarize_book faked: it waits to be released, then returns or raises the outcome."""
+    fake = {"calls": [], "release": threading.Event(),
+            "outcome": {"book": "a_novel", "chunks": 2, "chapters": 2, "seconds": 1.5}}
+
+    def summarize_book(book, conn, start):
+        fake["calls"].append((book, conn, start))
+        fake["release"].wait(5)
+        if isinstance(fake["outcome"], Exception):
+            raise fake["outcome"]
+        return fake["outcome"]
+
+    monkeypatch.setattr(main_module, "JOBS", {})
+    monkeypatch.setattr(main_module, "summarize_book", summarize_book)
+    monkeypatch.setattr(db, "connect", lambda: nullcontext("conn"))  # the job's own connection
+    return fake
+
+
+def finished(client, job):
+    for _ in range(500):
+        job = client.get(f"/api/jobs/{job['id']}").json()
+        if job["status"] in ("done", "failed"):
+            return job
+        time.sleep(0.01)
+    raise AssertionError(f"the job is still {job['status']}")
+
+
+@pytest.mark.db
+def test_summarize_runs_as_a_job_that_can_be_followed(client, summarizing):
+    response = client.post("/api/books/a_novel/summaries", json={"start": "chapter"})
+    job = response.json()
+    assert (response.status_code, job) == (202, {"id": job["id"], "book": "a_novel", "status": "queued",
+                                                 "result": None, "error": None})
+    summarizing["release"].set()
+    assert finished(client, job) == {**job, "status": "done", "result": summarizing["outcome"]}
+    assert summarizing["calls"] == [("a_novel", "conn", "chapter")]
+
+
+@pytest.mark.db
+def test_a_book_gets_no_second_job_while_one_waits_or_runs(client, summarizing):
+    first = client.post("/api/books/a_novel/summaries", json={}).json()
+    second = client.post("/api/books/a_novel/summaries", json={})
+    assert (second.status_code, second.json()) == (
+        409, {"detail": f"a_novel already has a job waiting or running: {first['id']}"})
+    other = client.post("/api/books/b_novel/summaries", json={})
+    assert other.status_code == 202
+    summarizing["release"].set()
+    finished(client, first)
+    finished(client, other.json())
+    third = client.post("/api/books/a_novel/summaries", json={})
+    assert third.status_code == 202
+    finished(client, third.json())
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("error, message", [
+    (LLMError("The answer was cut off at max_tokens=480"), "The answer was cut off at max_tokens=480"),
+    (psycopg.OperationalError("connection refused"),
+     "database not reachable: connection refused\nStart it with: docker compose up -d"),
+])
+def test_a_failed_job_keeps_its_message(client, summarizing, error, message):
+    summarizing["outcome"] = error
+    summarizing["release"].set()
+    job = client.post("/api/books/a_novel/summaries", json={}).json()
+    assert finished(client, job) == {**job, "status": "failed", "error": message}
+
+
+@pytest.mark.db
+def test_summarize_checks_the_book_and_the_start_and_unknown_jobs_are_not_found(client, summarizing):
+    assert client.post("/api/books/c_novel/summaries", json={}).status_code == 404
+    assert client.post("/api/books/a_novel/summaries", json={"start": "part"}).status_code == 422
+    response = client.get("/api/jobs/nope")
+    assert (response.status_code, response.json()) == (
+        404, {"detail": "no job nope: jobs are forgotten when the server restarts"})
+    assert summarizing["calls"] == []
 
 
 def test_a_database_that_is_down_answers_503(monkeypatch):

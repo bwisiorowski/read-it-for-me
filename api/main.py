@@ -1,3 +1,7 @@
+import queue
+import threading
+import traceback
+import uuid
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -9,7 +13,7 @@ from pydantic import BaseModel, StringConstraints
 from rag import db
 from rag.answer import answer, page_names
 from rag.llm import LLMError
-from rag.summarize import STORED
+from rag.summarize import STORED, summarize_book
 
 PDF_DIR = Path(__file__).resolve().parents[1] / "data" / "pdfs"
 BOOKS = """
@@ -17,6 +21,9 @@ SELECT name, title, (SELECT count(*) FROM chunks c WHERE c.book_id = b.id),
     EXISTS (SELECT 1 FROM summaries s WHERE s.book_id = b.id AND s.level = 'book')
 FROM books b ORDER BY title
 """
+JOBS = {}  # id -> job; shortcut: a restart forgets them, keep them in the database if that starts to matter
+JOBS_LOCK = threading.Lock()
+QUEUE = queue.Queue()
 
 app = FastAPI(title="read-it-for-me")
 
@@ -62,6 +69,18 @@ class Answer(BaseModel):
     timing: dict[str, float]  # seconds: retrieve, generate, total
 
 
+class Summarize(BaseModel):
+    start: Literal["chunk", "chapter", "book"] = "chunk"  # like --from: "chapter" keeps the chunk summaries
+
+
+class Job(BaseModel):
+    id: str
+    book: str
+    status: Literal["queued", "running", "done", "failed"]
+    result: dict | None = None  # what the CLI prints when it's done
+    error: str | None = None
+
+
 def connection():
     with db.connect() as conn:
         yield conn
@@ -70,6 +89,40 @@ def connection():
 def require_book(book: str, conn: psycopg.Connection) -> None:
     if conn.execute("SELECT 1 FROM books WHERE name = %s", (book,)).fetchone() is None:
         raise HTTPException(404, f"{book} isn't in the database")
+
+
+def run_jobs() -> None:
+    while True:
+        job, work = QUEUE.get()
+        job["status"] = "running"
+        try:
+            job["result"] = work()
+            job["status"] = "done"  # after the result, so a done job always has one
+        except Exception as e:
+            traceback.print_exc()
+            job["error"] = db.not_reachable(e) if isinstance(e, psycopg.OperationalError) else str(e)
+            job["status"] = "failed"
+
+
+# one job at a time, as Ollama answers one request at a time; a daemon, so Ctrl+C doesn't wait out a summary
+threading.Thread(target=run_jobs, daemon=True).start()
+
+
+def start_job(book: str, work) -> Job:
+    with JOBS_LOCK:  # two quick clicks must not both get past the check
+        busy = [job for job in JOBS.values() if job["book"] == book and job["status"] in ("queued", "running")]
+        if busy:
+            raise HTTPException(409, f"{book} already has a job waiting or running: {busy[0]['id']}")
+        job = {"id": uuid.uuid4().hex, "book": book, "status": "queued", "result": None, "error": None}
+        JOBS[job["id"]] = job
+    queued = Job.model_validate(job)  # before the worker can pick it up
+    QUEUE.put((job, work))
+    return queued
+
+
+def summarize_job(book: str, start: str) -> dict:
+    with db.connect() as conn:
+        return summarize_book(book, conn, start)
 
 
 @app.get("/api/books")
@@ -109,6 +162,19 @@ def pdf(book: str, conn: psycopg.Connection = Depends(connection)) -> FileRespon
     return FileResponse(path, media_type="application/pdf")
 
 
+@app.post("/api/books/{book}/summaries", status_code=202)
+def summarize(book: str, body: Summarize, conn: psycopg.Connection = Depends(connection)) -> Job:
+    require_book(book, conn)
+    return start_job(book, lambda: summarize_job(book, body.start))
+
+
+@app.get("/api/jobs/{job_id}")
+def job(job_id: str) -> Job:
+    if job_id not in JOBS:
+        raise HTTPException(404, f"no job {job_id}: jobs are forgotten when the server restarts")
+    return Job.model_validate(JOBS[job_id])
+
+
 # {"detail": message}, as in FastAPI's own errors
 @app.exception_handler(psycopg.OperationalError)
 def database_down(request: Request, error: psycopg.OperationalError) -> JSONResponse:
@@ -121,5 +187,5 @@ def ollama_failed(request: Request, error: LLMError) -> JSONResponse:
 
 
 @app.exception_handler(ValueError)
-def bad_request(request: Request, error: ValueError) -> JSONResponse:  # a wrong mode, no summaries to start from
+def bad_request(request: Request, error: ValueError) -> JSONResponse:  # summaries in keyword mode, an old embed model
     return JSONResponse({"detail": str(error)}, status_code=400)
