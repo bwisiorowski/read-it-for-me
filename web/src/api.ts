@@ -34,7 +34,8 @@ export const askBook = (book: string, question: string) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question }),
   })
-export const pdfUrl = (book: string, pageIndex: number) => `${bookPath(book)}/pdf#page=${pageIndex + 1}`
+// navpanes=0 hides the viewer's thumbnails, which take up more than half of it
+export const pdfUrl = (book: string, pageIndex: number) => `${bookPath(book)}/pdf#page=${pageIndex + 1}&navpanes=0`
 
 // worded as the CLI prints it
 export function citationLabel({ n, pages, chapter }: Citation): string {

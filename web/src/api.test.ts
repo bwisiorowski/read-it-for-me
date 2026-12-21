@@ -51,9 +51,9 @@ test('a citation reads as it does in the CLI', () => {
 })
 
 test('a citation opens the PDF at its first page', () => {
-  assert.equal(pdfUrl('white_nights', citation.page_index), '/api/books/white_nights/pdf#page=27')
+  assert.equal(pdfUrl('white_nights', citation.page_index), '/api/books/white_nights/pdf#page=27&navpanes=0')
 })
 
 test("a book's name is escaped in its address", () => {
-  assert.equal(pdfUrl('100%_c#', 0), '/api/books/100%25_c%23/pdf#page=1')
+  assert.equal(pdfUrl('100%_c#', 0), '/api/books/100%25_c%23/pdf#page=1&navpanes=0')
 })

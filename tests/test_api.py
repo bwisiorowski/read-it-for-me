@@ -110,6 +110,7 @@ def test_pdf_serves_the_books_file_from_data_pdfs(client, monkeypatch, tmp_path)
     response = client.get("/api/books/a_novel/pdf")
     assert (response.status_code, response.headers["content-type"], response.content) == (
         200, "application/pdf", b"%PDF-1.7 a novel")
+    assert response.headers["cache-control"] == "no-cache"  # else a browser keeps a replaced book's old PDF
 
 
 @pytest.mark.db

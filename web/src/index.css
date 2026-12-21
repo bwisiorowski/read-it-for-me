@@ -4,10 +4,32 @@
   color-scheme: light dark;
 }
 
+body {
+  margin: 0;
+}
+
 main {
-  max-width: 48rem;
-  margin: 2rem auto;
-  padding: 0 1rem;
+  padding: 1rem max(1rem, 50% - 23rem);
+  overflow: auto;
+}
+
+iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* an open book takes half the window, and each half scrolls on its own */
+#root:has(iframe) {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  height: 100vh;
+}
+
+@media (min-width: 60rem) {
+  #root:has(iframe) {
+    grid-template: 1fr / 1fr 1fr;
+  }
 }
 
 table {
@@ -44,15 +66,17 @@ input {
   list-style: none;
 }
 
-.citations a {
-  display: block;
+.citations button {
   padding: 0.1rem 0.7rem;
   border: 1px solid #8888;
   border-radius: 1rem;
-  text-decoration: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.citations a:hover {
+.citations button:hover {
   background: #8882;
 }
 

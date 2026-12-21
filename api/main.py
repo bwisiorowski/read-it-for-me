@@ -198,7 +198,8 @@ def pdf(book: str, conn: psycopg.Connection = Depends(connection)) -> FileRespon
     path = PDF_DIR / f"{book}.pdf"
     if not path.is_file():
         raise HTTPException(404, f"{book}.pdf isn't in data/pdfs")
-    return FileResponse(path, media_type="application/pdf")
+    # without no-cache a browser can go on showing a replaced book's old PDF for days
+    return FileResponse(path, media_type="application/pdf", headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/api/books/{book}/summaries", status_code=202)

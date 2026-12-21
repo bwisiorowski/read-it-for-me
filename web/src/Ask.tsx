@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { askBook, citationLabel, pdfUrl, type Answer, type Book } from './api.ts'
+import { askBook, citationLabel, type Answer, type Book } from './api.ts'
 
-function Ask({ book }: { book: Book }) {
+function Ask({ book, onCite }: { book: Book; onCite: (pageIndex: number) => void }) {
   const [answer, setAnswer] = useState<Answer>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,9 +35,7 @@ function Ask({ book }: { book: Book }) {
         <ul className="citations">
           {answer.citations.map((citation) => (
             <li key={citation.n}>
-              <a href={pdfUrl(book.name, citation.page_index)} target="_blank">
-                {citationLabel(citation)}
-              </a>
+              <button onClick={() => onCite(citation.page_index)}>{citationLabel(citation)}</button>
             </li>
           ))}
         </ul>
