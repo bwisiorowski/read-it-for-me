@@ -1,8 +1,9 @@
+from pathlib import Path
 from typing import Annotated, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, StringConstraints
 
 from rag import db
@@ -10,6 +11,7 @@ from rag.answer import answer, page_names
 from rag.llm import LLMError
 from rag.summarize import STORED
 
+PDF_DIR = Path(__file__).resolve().parents[1] / "data" / "pdfs"
 BOOKS = """
 SELECT name, title, (SELECT count(*) FROM chunks c WHERE c.book_id = b.id),
     EXISTS (SELECT 1 FROM summaries s WHERE s.book_id = b.id AND s.level = 'book')
@@ -96,6 +98,15 @@ def ask(book: str, body: Question, conn: psycopg.Connection = Depends(connection
     citations = [{**citation, "page_index": excerpts[citation["n"] - 1]["pages"][0]}
                  for citation in result["citations"]]
     return Answer.model_validate({**result, "citations": citations})
+
+
+@app.get("/api/books/{book}/pdf", response_class=FileResponse)
+def pdf(book: str, conn: psycopg.Connection = Depends(connection)) -> FileResponse:
+    require_book(book, conn)  # an ingested book's name is a file name, so the path can't leave data/pdfs
+    path = PDF_DIR / f"{book}.pdf"
+    if not path.is_file():
+        raise HTTPException(404, f"{book}.pdf isn't in data/pdfs")
+    return FileResponse(path, media_type="application/pdf")
 
 
 # {"detail": message}, as in FastAPI's own errors

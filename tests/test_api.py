@@ -99,6 +99,26 @@ def test_ask_checks_the_book_and_the_question_before_answering(client, asked, bo
     assert asked == []
 
 
+@pytest.mark.db
+def test_pdf_serves_the_books_file_from_data_pdfs(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(main_module, "PDF_DIR", tmp_path)
+    (tmp_path / "a_novel.pdf").write_bytes(b"%PDF-1.7 a novel")
+    response = client.get("/api/books/a_novel/pdf")
+    assert (response.status_code, response.headers["content-type"], response.content) == (
+        200, "application/pdf", b"%PDF-1.7 a novel")
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("book, message", [
+    ("c_novel", "c_novel isn't in the database"),
+    ("b_novel", "b_novel.pdf isn't in data/pdfs"),  # ingested from somewhere else
+])
+def test_pdf_of_a_missing_book_or_file_is_not_found(client, monkeypatch, tmp_path, book, message):
+    monkeypatch.setattr(main_module, "PDF_DIR", tmp_path)
+    response = client.get(f"/api/books/{book}/pdf")
+    assert (response.status_code, response.json()) == (404, {"detail": message})
+
+
 def test_a_database_that_is_down_answers_503(monkeypatch):
     def refuse():
         raise psycopg.OperationalError("connection refused")
