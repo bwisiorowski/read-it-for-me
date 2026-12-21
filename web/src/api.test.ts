@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { citationLabel, errorMessage, pdfUrl, request, waitForJob, type Citation, type Job } from './api.ts'
 
-const job = (status: Job['status']): Job => ({ id: 'abc', book: 'white_nights', status, result: null, error: null })
+const job = (status: Job['status']): Job => ({ id: 'abc', book: 'white_nights', kind: 'ingest', status })
 
 test('an error shows the detail the API sent', () => {
-  const detail = 'white_nights already has a job waiting or running: abc'
+  const detail = 'white_nights already has an unfinished summarize job: abc'
   assert.equal(errorMessage(409, { detail }), detail)
 })
 

@@ -156,8 +156,8 @@ def finished(client, job):
 def test_summarize_runs_as_a_job_that_can_be_followed(client, summarizing):
     response = client.post("/api/books/a_novel/summaries", json={"start": "chapter"})
     job = response.json()
-    assert (response.status_code, job) == (202, {"id": job["id"], "book": "a_novel", "status": "queued",
-                                                 "result": None, "error": None})
+    assert (response.status_code, job) == (202, {"id": job["id"], "book": "a_novel", "kind": "summarize",
+                                                 "status": "queued", "result": None, "error": None})
     summarizing["release"].set()
     assert finished(client, job) == {**job, "status": "done", "result": summarizing["outcome"]}
     assert summarizing["calls"] == [("a_novel", "conn", "chapter")]
@@ -168,7 +168,7 @@ def test_a_book_gets_no_second_job_while_one_waits_or_runs(client, summarizing):
     first = client.post("/api/books/a_novel/summaries", json={}).json()
     second = client.post("/api/books/a_novel/summaries", json={})
     assert (second.status_code, second.json()) == (
-        409, {"detail": f"a_novel already has a job waiting or running: {first['id']}"})
+        409, {"detail": f"a_novel already has an unfinished summarize job: {first['id']}"})
     other = client.post("/api/books/b_novel/summaries", json={})
     assert other.status_code == 202
     summarizing["release"].set()
@@ -177,6 +177,20 @@ def test_a_book_gets_no_second_job_while_one_waits_or_runs(client, summarizing):
     third = client.post("/api/books/a_novel/summaries", json={})
     assert third.status_code == 202
     finished(client, third.json())
+
+
+@pytest.mark.db
+def test_jobs_are_listed_so_a_reloaded_page_can_find_the_one_still_running(client, summarizing):
+    assert client.get("/api/jobs").json() == []
+    first = client.post("/api/books/a_novel/summaries", json={}).json()
+    second = client.post("/api/books/b_novel/summaries", json={}).json()
+    jobs = client.get("/api/jobs").json()
+    assert [(job["id"], job["book"], job["kind"]) for job in jobs] == [
+        (first["id"], "a_novel", "summarize"), (second["id"], "b_novel", "summarize")]
+    assert jobs[1]["status"] == "queued"  # one job at a time, and the first isn't released yet
+    summarizing["release"].set()
+    done = [finished(client, first), finished(client, second)]
+    assert client.get("/api/jobs").json() == done
 
 
 @pytest.mark.db
@@ -240,7 +254,8 @@ def upload(client, filename, content, **data):
 def test_an_upload_is_saved_to_data_pdfs_and_ingested_as_a_job(client, ingesting, tmp_path):
     response = upload(client, "When the Sleeper Wakes.pdf", b"%PDF-1.7 a sleeper")
     job = response.json()
-    assert (response.status_code, job["book"], job["status"]) == (202, "when_the_sleeper_wakes", "queued")
+    assert (response.status_code, job["book"], job["kind"], job["status"]) == (
+        202, "when_the_sleeper_wakes", "ingest", "queued")
     assert finished(client, job)["result"] == {"book": "when_the_sleeper_wakes", "pages": 2, "chunks": 1,
                                                "seconds": 0.5}
     assert ingesting["calls"] == [(tmp_path / "when_the_sleeper_wakes.pdf", b"%PDF-1.7 a sleeper", "conn")]

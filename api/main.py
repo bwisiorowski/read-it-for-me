@@ -79,6 +79,7 @@ class Summarize(BaseModel):
 class Job(BaseModel):
     id: str
     book: str
+    kind: Literal["ingest", "summarize"]
     status: Literal["queued", "running", "done", "failed"]
     result: dict | None = None  # what the CLI prints when it's done
     error: str | None = None
@@ -120,12 +121,12 @@ def run_jobs() -> None:
 threading.Thread(target=run_jobs, daemon=True).start()
 
 
-def start_job(book: str, work) -> Job:
+def start_job(book: str, kind: str, work) -> Job:
     with JOBS_LOCK:  # two quick clicks must not both get past the check
         busy = [job for job in JOBS.values() if job["book"] == book and job["status"] in ("queued", "running")]
         if busy:
-            raise HTTPException(409, f"{book} already has a job waiting or running: {busy[0]['id']}")
-        job = {"id": uuid.uuid4().hex, "book": book, "status": "queued", "result": None, "error": None}
+            raise HTTPException(409, f"{book} already has an unfinished {busy[0]['kind']} job: {busy[0]['id']}")
+        job = {"id": uuid.uuid4().hex, "book": book, "kind": kind, "status": "queued", "result": None, "error": None}
         JOBS[job["id"]] = job
     queued = Job.model_validate(job)  # before the worker can pick it up
     QUEUE.put((job, work))
@@ -167,7 +168,8 @@ def upload(file: UploadFile, replace: Annotated[bool, Form()] = False,
         raise HTTPException(413, f"{file.filename} is over the limit of {MAX_PDF_BYTES // 2**20} MB")
     if has_book(book, conn) and not replace:
         raise HTTPException(409, f"{book} is already in the database: upload it with replace to ingest it again")
-    return start_job(book, lambda: ingest_job(book, pdf))  # the worker saves it, so a refused upload saves nothing
+    # the worker saves the PDF, so a refused upload saves nothing
+    return start_job(book, "ingest", lambda: ingest_job(book, pdf))
 
 
 @app.get("/api/books/{book}/summaries")
@@ -205,7 +207,13 @@ def pdf(book: str, conn: psycopg.Connection = Depends(connection)) -> FileRespon
 @app.post("/api/books/{book}/summaries", status_code=202)
 def summarize(book: str, body: Summarize, conn: psycopg.Connection = Depends(connection)) -> Job:
     require_book(book, conn)
-    return start_job(book, lambda: summarize_job(book, body.start))
+    return start_job(book, "summarize", lambda: summarize_job(book, body.start))
+
+
+@app.get("/api/jobs")
+def jobs() -> list[Job]:  # since the server started, oldest first
+    with JOBS_LOCK:  # no job can be added halfway through the list
+        return [Job.model_validate(job) for job in JOBS.values()]
 
 
 @app.get("/api/jobs/{job_id}")
