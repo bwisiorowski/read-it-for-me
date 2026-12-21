@@ -1,11 +1,72 @@
 import json
 
+import numpy as np
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
 import api.__main__ as server
-from api.main import app
+from api import main as main_module
+from api.main import app, connection
+from rag import db
 from rag.llm import LLMError
+from rag.store import load
+
+UNITS = [{"book": "a_novel", "text": "text 0", "pages": [0, 1], "chapter": "One", "blocks": []},
+         {"book": "a_novel", "text": "text 1", "pages": [2, 3], "chapter": "Two", "blocks": []},
+         {"book": "b_novel", "text": "text 0", "pages": [0], "chapter": None, "blocks": []}]
+SUMMARIES = [("chunk", "One", 0, 1, "Chunk 0, retold."), ("chapter", "One", 0, 1, "One, retold."),
+             ("chapter", "Two", 2, 3, "Two, retold."), ("book", None, 0, 3, "The book, retold.")]
+NAMES = {0: "i", 1: "ii", 2: "1", 3: "2"}  # a preface in Roman numerals, then the text from 1
+
+
+@pytest.fixture
+def client(conn, monkeypatch):
+    """The API on the test schema, with a_novel summarized and b_novel not."""
+    load(conn, UNITS, np.zeros((len(UNITS), 1024), dtype=np.float32), "m", {"size": 2000})
+    book_id = conn.execute("SELECT id FROM books WHERE name = 'a_novel'").fetchone()[0]
+    for summary in SUMMARIES:
+        conn.execute("INSERT INTO summaries (book_id, level, chapter, first_page, last_page, text, chat_model) "
+                     "VALUES (%s, %s, %s, %s, %s, %s, 'm')", (book_id, *summary))
+    monkeypatch.setattr(main_module, "page_names", lambda book: NAMES)
+    app.dependency_overrides[connection] = lambda: conn
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+@pytest.mark.db
+def test_books_lists_every_book_with_its_chunks(client):
+    assert client.get("/api/books").json() == [
+        {"name": "a_novel", "title": "A Novel", "chunks": 2, "summarized": True},
+        {"name": "b_novel", "title": "B Novel", "chunks": 1, "summarized": False}]
+
+
+@pytest.mark.db
+def test_summaries_of_the_book_and_its_chapters_in_order_with_page_names(client):
+    assert client.get("/api/books/a_novel/summaries").json() == {
+        "book": {"chapter": None, "first_page": "i", "last_page": "2", "text": "The book, retold."},
+        "chapters": [{"chapter": "One", "first_page": "i", "last_page": "ii", "text": "One, retold."},
+                     {"chapter": "Two", "first_page": "1", "last_page": "2", "text": "Two, retold."}]}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("book, message", [
+    ("c_novel", "c_novel isn't in the database"),
+    ("b_novel", "b_novel has no summaries yet"),
+])
+def test_summaries_of_a_missing_book_or_one_not_summarized_are_not_found(client, book, message):
+    response = client.get(f"/api/books/{book}/summaries")
+    assert (response.status_code, response.json()) == (404, {"detail": message})
+
+
+def test_a_database_that_is_down_answers_503(monkeypatch):
+    def refuse():
+        raise psycopg.OperationalError("connection refused")
+
+    monkeypatch.setattr(db, "connect", refuse)
+    response = TestClient(app).get("/api/books")
+    assert (response.status_code, response.json()) == (
+        503, {"detail": "database not reachable: connection refused\nStart it with: docker compose up -d"})
 
 
 @pytest.mark.parametrize("error, status, message", [
