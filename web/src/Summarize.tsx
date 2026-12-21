@@ -17,11 +17,11 @@ function Summarize({ book, job, onStart }: { book: Book; job?: Job; onStart: (jo
 
   // also when the job changes, since a finished one has replaced them
   useEffect(() => {
-    if (!book.summarized) return
-    getSummaries(book.name).then((summaries) => {
-      setSummaries(summaries)
+    async function load() {
+      setSummaries(book.summarized ? await getSummaries(book.name) : undefined) // replacing a book deletes them
       setError('')
-    }, showError)
+    }
+    load().catch(showError)
   }, [book.name, book.summarized, job?.status])
 
   function start() {

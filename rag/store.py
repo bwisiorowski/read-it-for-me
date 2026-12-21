@@ -20,7 +20,8 @@ def load(conn: psycopg.Connection, units: list[dict], vectors: np.ndarray, model
          settings: dict) -> dict[str, int]:
     """Replace each book's rows with its units and vectors, one transaction per book. Returns chunks per book.
 
-    settings, how the units were chunked, is stored with each book as given.
+    Its summaries are deleted, as they retell the old chunks. settings, how the units were chunked, is stored with
+    each book as given.
     """
     if len(vectors) != len(units):
         raise ValueError(f"{len(vectors)} vectors for {len(units)} units")
@@ -30,6 +31,7 @@ def load(conn: psycopg.Connection, units: list[dict], vectors: np.ndarray, model
         with conn.transaction():
             book_id = conn.execute(UPSERT_BOOK, (book, book_title(book), model, Jsonb(settings))).fetchone()[0]
             conn.execute("DELETE FROM chunks WHERE book_id = %s", (book_id,))
+            conn.execute("DELETE FROM summaries WHERE book_id = %s", (book_id,))
             with conn.cursor() as cur:
                 cur.executemany(INSERT_CHUNK, [
                     (book_id, n, unit["chapter"], unit["text"], unit["pages"], Jsonb(unit.get("blocks", [])), vector)

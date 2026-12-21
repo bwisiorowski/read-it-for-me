@@ -7,6 +7,10 @@ from rag.store import book_title, load
 
 MODEL = "bge-m3-8k"
 SETTINGS = {"size": 2000}
+SUMMARIZE = """
+INSERT INTO summaries (book_id, level, first_page, last_page, text, chat_model)
+SELECT id, 'book', 4, 5, name, 'm' FROM books
+"""
 
 
 def write_env(tmp_path, text):
@@ -133,10 +137,20 @@ def test_reloading_a_book_replaces_its_rows(conn):
 
 
 @pytest.mark.db
+def test_reloading_a_book_deletes_its_summaries_of_the_old_text(conn):
+    load(conn, [unit("a_novel", 0, [4]), unit("b_novel", 0, [4])], vectors(2), MODEL, SETTINGS)
+    conn.execute(SUMMARIZE)
+    load(conn, [unit("a_novel", 0, [9])], vectors(1), MODEL, SETTINGS)
+    assert conn.execute("SELECT text FROM summaries").fetchall() == [("b_novel",)]
+
+
+@pytest.mark.db
 def test_a_failed_reload_keeps_the_old_rows(conn):
     load(conn, [unit("a_novel", 0, [4]), unit("a_novel", 1, [5])], vectors(2), MODEL, SETTINGS)
+    conn.execute(SUMMARIZE)
     with pytest.raises(psycopg.Error):  # 3 dimensions don't fit vector(1024)
         load(conn, [unit("a_novel", 0, [9]), unit("a_novel", 1, [9])], vectors(2, dim=3), MODEL,
              {"size": 1000})
     assert [row[4] for row in chunk_rows(conn)] == [[4], [5]]
     assert conn.execute("SELECT chunk_settings->>'size' FROM books").fetchone()[0] == "2000"
+    assert conn.execute("SELECT text FROM summaries").fetchall() == [("a_novel",)]
