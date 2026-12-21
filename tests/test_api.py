@@ -1,5 +1,6 @@
 import functools
 import json
+import mimetypes
 import threading
 import time
 from contextlib import nullcontext
@@ -7,6 +8,7 @@ from contextlib import nullcontext
 import numpy as np
 import psycopg
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import api.__main__ as server
@@ -307,8 +309,34 @@ def test_errors_answer_with_a_status_and_their_message(error, status, message):
     assert (response.status_code, json.loads(response.body)) == (status, {"detail": message})
 
 
-def test_the_server_listens_on_this_computer_only(monkeypatch):
+@pytest.fixture
+def started(monkeypatch, tmp_path):
+    """What python -m api starts, with the page's build in tmp_path / "dist"."""
     calls = []
+    monkeypatch.setattr(server, "app", FastAPI(routes=app.routes))  # a copy, so the other tests' app gets no page
+    monkeypatch.setattr(server, "PAGE_DIR", tmp_path / "dist")
     monkeypatch.setattr(server.uvicorn, "run", lambda app, **options: calls.append((app, options)))
+    return calls
+
+
+def test_the_server_listens_on_this_computer_only(started):
     server.main()
-    assert calls == [("api.main:app", {"host": "127.0.0.1", "port": 8000})]
+    assert started == [(server.app, {"host": "127.0.0.1", "port": 8000, "headers": [("Cache-Control", "no-cache")]})]
+
+
+def test_the_server_adds_the_built_page_to_the_api(started, monkeypatch, tmp_path):
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "index.html").write_text("the page")
+    (tmp_path / "dist" / "index.js").write_text("its script")
+    monkeypatch.setitem(mimetypes.types_map, ".js", "text/plain")  # as some Windows programs register it
+    server.main()
+    client = TestClient(server.app)
+    assert client.get("/").text == "the page"
+    assert client.get("/index.js").headers["content-type"] == "text/javascript; charset=utf-8"
+    assert client.get("/api/jobs").json() == []
+
+
+def test_without_a_built_page_the_server_runs_the_api_and_says_how_to_build_it(started, capsys):
+    server.main()
+    assert len(started) == 1
+    assert "npm run build" in capsys.readouterr().out
