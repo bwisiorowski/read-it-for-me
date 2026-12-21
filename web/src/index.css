@@ -80,8 +80,12 @@ input {
   background: #8882;
 }
 
-[role='status'] {
-  white-space: pre-line; /* an answer can have paragraphs */
+p {
+  white-space: pre-line; /* answers and summaries can have paragraphs */
+}
+
+summary {
+  cursor: pointer;
 }
 
 [role='alert'] {

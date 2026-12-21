@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { citationLabel, errorMessage, pdfUrl, request, waitForJob, type Citation, type Job } from './api.ts'
+import {
+  chapterTitle,
+  citationLabel,
+  describeJob,
+  errorMessage,
+  pdfUrl,
+  request,
+  unfinished,
+  type Citation,
+  type Job,
+} from './api.ts'
 
 const job = (status: Job['status']): Job => ({ id: 'abc', book: 'white_nights', kind: 'ingest', status })
 
@@ -28,19 +38,25 @@ test('a failed request throws its message', async (t) => {
   await assert.rejects(request('/api/books/c_novel/summaries'), { message: "c_novel isn't in the database" })
 })
 
-test('a job is polled until it is done', async (t) => {
-  const answers = [job('running'), job('running'), job('done')]
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(answers.shift()))
-  const seen: string[] = []
-  const done = await waitForJob(job('queued'), (j) => seen.push(j.status), 0)
-  assert.deepEqual([done.status, seen], ['done', ['running', 'running', 'done']])
-  assert.equal(fetch.mock.calls[0].arguments[0], '/api/jobs/abc')
+test('a job says what it is doing to its book', () => {
+  assert.equal(describeJob(job('queued')), 'white_nights is waiting for another job to finish...')
+  assert.equal(describeJob(job('running')), 'Reading and indexing white_nights...')
+  assert.equal(
+    describeJob({ ...job('running'), kind: 'summarize' }),
+    'Summarizing white_nights, which can take minutes...',
+  )
 })
 
-test('a finished job is not polled', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(job('done')))
-  assert.equal((await waitForJob(job('failed'), () => {}, 0)).status, 'failed')
-  assert.equal(fetch.mock.callCount(), 0)
+test('a finished job says how it went', () => {
+  const result = { pages: 57, chunks: 66 }
+  assert.equal(describeJob({ ...job('done'), result }), 'white_nights is ready: 57 pages, 66 chunks')
+  assert.equal(describeJob({ ...job('done'), kind: 'summarize' }), 'white_nights is summarized')
+  assert.equal(describeJob({ ...job('failed'), error: 'no text' }), 'white_nights failed: no text')
+})
+
+test('a job is unfinished while it waits or runs', () => {
+  const statuses = ['queued', 'running', 'done', 'failed'] as const
+  assert.deepEqual(statuses.filter((status) => unfinished(job(status))), ['queued', 'running'])
 })
 
 const citation: Citation = { n: 2, pages: ['27', '28'], page_index: 26, chapter: 'Second Night' }
@@ -56,4 +72,11 @@ test('a citation opens the PDF at its first page', () => {
 
 test("a book's name is escaped in its address", () => {
   assert.equal(pdfUrl('100%_c#', 0), '/api/books/100%25_c%23/pdf#page=1&navpanes=0')
+})
+
+test('a chapter is titled with its pages', () => {
+  const chapter = { chapter: 'Second Night', first_page: '14', last_page: '26', text: '' }
+  assert.equal(chapterTitle(chapter), 'Second Night, pages 14-26')
+  assert.equal(chapterTitle({ ...chapter, last_page: '14' }), 'Second Night, page 14')
+  assert.equal(chapterTitle({ ...chapter, chapter: null }), 'pages 14-26') // before the first chapter, or no chapters
 })
