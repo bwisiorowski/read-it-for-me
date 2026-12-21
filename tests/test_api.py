@@ -1,3 +1,4 @@
+import functools
 import json
 import threading
 import time
@@ -10,8 +11,8 @@ from fastapi.testclient import TestClient
 
 import api.__main__ as server
 from api import main as main_module
-from api.main import app, connection
-from rag import db
+from api.main import app, book_name, connection
+from rag import db, retrieval
 from rag.llm import LLMError
 from rag.store import load
 
@@ -198,6 +199,74 @@ def test_summarize_checks_the_book_and_the_start_and_unknown_jobs_are_not_found(
     assert (response.status_code, response.json()) == (
         404, {"detail": "no job nope: jobs are forgotten when the server restarts"})
     assert summarizing["calls"] == []
+
+
+@pytest.mark.parametrize("filename, book", [
+    ("white_nights.pdf", "white_nights"),
+    ("When the Sleeper Wakes.pdf", "when_the_sleeper_wakes"),
+    ("Lalka - Bolesław Prus.PDF", "lalka_bolesław_prus"),
+    ("../../a novel.pdf", "a_novel"),
+    ("???.pdf", ""),
+])
+def test_a_book_is_named_after_its_file(filename, book):
+    assert book_name(filename) == book
+
+
+@pytest.fixture
+def ingesting(monkeypatch, tmp_path):
+    """No jobs yet, PDFs saved to tmp_path, ingest faked, and the caches a new ingest makes stale filled."""
+    fake = {"calls": [], "names": functools.cache(lambda book: NAMES)}
+
+    def ingest(path, conn):
+        fake["calls"].append((path, path.read_bytes(), conn))
+        return {"book": path.stem, "pages": 2, "chunks": 1, "seconds": 0.5}
+
+    monkeypatch.setattr(main_module, "JOBS", {})
+    monkeypatch.setattr(main_module, "PDF_DIR", tmp_path)
+    monkeypatch.setattr(main_module, "ingest", ingest)
+    monkeypatch.setattr(main_module, "page_names", fake["names"])
+    monkeypatch.setattr(retrieval, "KEYWORD_INDEXES", {(1, 2): "a_novel's old index"})
+    monkeypatch.setattr(db, "connect", lambda: nullcontext("conn"))
+    fake["names"]("a_novel")
+    return fake
+
+
+def upload(client, filename, content, **data):
+    return client.post("/api/books", files={"file": (filename, content, "application/pdf")}, data=data)
+
+
+@pytest.mark.db
+def test_an_upload_is_saved_to_data_pdfs_and_ingested_as_a_job(client, ingesting, tmp_path):
+    response = upload(client, "When the Sleeper Wakes.pdf", b"%PDF-1.7 a sleeper")
+    job = response.json()
+    assert (response.status_code, job["book"], job["status"]) == (202, "when_the_sleeper_wakes", "queued")
+    assert finished(client, job)["result"] == {"book": "when_the_sleeper_wakes", "pages": 2, "chunks": 1,
+                                               "seconds": 0.5}
+    assert ingesting["calls"] == [(tmp_path / "when_the_sleeper_wakes.pdf", b"%PDF-1.7 a sleeper", "conn")]
+    assert ingesting["names"].cache_info().currsize == 0  # no old page names or keyword index left behind
+    assert retrieval.KEYWORD_INDEXES == {}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("filename, content, status, message", [
+    ("notes.txt", b"just text", 400, "notes.txt isn't a PDF"),
+    ("???.pdf", b"%PDF-1.7", 400, "no letters or digits in '???.pdf' to name the book after"),
+    ("big.pdf", b"%PDF-1.7" + b" " * 2**20, 413, "big.pdf is over the limit of 1 MB"),
+    ("a_novel.pdf", b"%PDF-1.7", 409, "a_novel is already in the database: upload it with replace to ingest it again"),
+])
+def test_an_upload_is_checked_before_anything_is_saved(client, ingesting, monkeypatch, tmp_path, filename, content,
+                                                       status, message):
+    monkeypatch.setattr(main_module, "MAX_PDF_BYTES", 2**20)
+    response = upload(client, filename, content)
+    assert (response.status_code, response.json()) == (status, {"detail": message})
+    assert (ingesting["calls"], list(tmp_path.iterdir())) == ([], [])
+
+
+@pytest.mark.db
+def test_replace_ingests_a_book_again(client, ingesting):
+    response = upload(client, "a_novel.pdf", b"%PDF-1.7 second edition", replace="true")
+    assert response.status_code == 202
+    assert finished(client, response.json())["status"] == "done"
 
 
 def test_a_database_that_is_down_answers_503(monkeypatch):

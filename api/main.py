@@ -1,4 +1,5 @@
 import queue
+import re
 import threading
 import traceback
 import uuid
@@ -6,16 +7,18 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, StringConstraints
 
-from rag import db
+from rag import db, retrieval
 from rag.answer import answer, page_names
+from rag.ingest import ingest
 from rag.llm import LLMError
 from rag.summarize import STORED, summarize_book
 
 PDF_DIR = Path(__file__).resolve().parents[1] / "data" / "pdfs"
+MAX_PDF_BYTES = 50 * 2**20  # the test books are under 1 MB
 BOOKS = """
 SELECT name, title, (SELECT count(*) FROM chunks c WHERE c.book_id = b.id),
     EXISTS (SELECT 1 FROM summaries s WHERE s.book_id = b.id AND s.level = 'book')
@@ -86,9 +89,18 @@ def connection():
         yield conn
 
 
+def has_book(book: str, conn: psycopg.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM books WHERE name = %s", (book,)).fetchone() is not None
+
+
 def require_book(book: str, conn: psycopg.Connection) -> None:
-    if conn.execute("SELECT 1 FROM books WHERE name = %s", (book,)).fetchone() is None:
+    if not has_book(book, conn):
         raise HTTPException(404, f"{book} isn't in the database")
+
+
+def book_name(filename: str) -> str:
+    """A book's name, made from its file's: When the Sleeper Wakes.pdf becomes when_the_sleeper_wakes."""
+    return "_".join(re.findall(r"[^\W_]+", Path(filename).stem.lower()))
 
 
 def run_jobs() -> None:
@@ -125,10 +137,37 @@ def summarize_job(book: str, start: str) -> dict:
         return summarize_book(book, conn, start)
 
 
+def ingest_job(book: str, pdf: bytes) -> dict:
+    path = PDF_DIR / f"{book}.pdf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(pdf)
+    with db.connect() as conn:
+        result = ingest(path, conn)
+    page_names.cache_clear()  # a book ingested again has new page names and chunks
+    retrieval.KEYWORD_INDEXES.clear()
+    return result
+
+
 @app.get("/api/books")
 def books(conn: psycopg.Connection = Depends(connection)) -> list[Book]:
     return [Book(name=name, title=title, chunks=chunks, summarized=summarized)
             for name, title, chunks, summarized in conn.execute(BOOKS)]
+
+
+@app.post("/api/books", status_code=202)
+def upload(file: UploadFile, replace: Annotated[bool, Form()] = False,
+           conn: psycopg.Connection = Depends(connection)) -> Job:
+    book = book_name(file.filename or "")
+    pdf = file.file.read(MAX_PDF_BYTES + 1)
+    if not pdf.startswith(b"%PDF-"):
+        raise HTTPException(400, f"{file.filename} isn't a PDF")
+    if not book:
+        raise HTTPException(400, f"no letters or digits in {file.filename!r} to name the book after")
+    if len(pdf) > MAX_PDF_BYTES:
+        raise HTTPException(413, f"{file.filename} is over the limit of {MAX_PDF_BYTES // 2**20} MB")
+    if has_book(book, conn) and not replace:
+        raise HTTPException(409, f"{book} is already in the database: upload it with replace to ingest it again")
+    return start_job(book, lambda: ingest_job(book, pdf))  # the worker saves it, so a refused upload saves nothing
 
 
 @app.get("/api/books/{book}/summaries")
