@@ -59,6 +59,46 @@ def test_summaries_of_a_missing_book_or_one_not_summarized_are_not_found(client,
     assert (response.status_code, response.json()) == (404, {"detail": message})
 
 
+EXCERPTS = [{"text": "text 0", "pages": [0, 1], "chapter": "One", "score": 0.9},
+            {"text": "text 1", "pages": [2, 3], "chapter": "Two", "score": 0.8},
+            {"text": "One, retold.", "pages": [0, 1], "chapter": "One", "score": 0.7, "summary": "chapter"}]
+RESULT = {"answer": "She waits on the bridge [2]. It is the first night [3]. Nobody comes.", "refused": False,
+          "citations": [{"n": 2, "pages": ["1", "2"], "chapter": "Two"},
+                        {"n": 3, "pages": ["i", "ii"], "chapter": "One", "summary": "chapter"}],
+          "problems": ["sentence without a citation: Nobody comes."],
+          "timing": {"retrieve": 0.03, "generate": 2.9, "total": 2.93}, "excerpts": EXCERPTS}
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    calls = []
+    monkeypatch.setattr(main_module, "answer", lambda question, book, conn, mode, use_summaries: calls.append(
+        (question, book, mode, use_summaries)) or RESULT)
+    return calls
+
+
+@pytest.mark.db
+def test_ask_answers_with_citations_and_the_pdf_page_each_one_opens(client, asked):
+    response = client.post("/api/books/a_novel/ask", json={"question": "Who waits?", "summaries": True})
+    assert response.json() == {
+        "answer": RESULT["answer"], "refused": False,
+        "citations": [{"n": 2, "pages": ["1", "2"], "page_index": 2, "chapter": "Two", "summary": None},
+                      {"n": 3, "pages": ["i", "ii"], "page_index": 0, "chapter": "One", "summary": "chapter"}],
+        "problems": RESULT["problems"], "timing": RESULT["timing"]}
+    assert asked == [("Who waits?", "a_novel", "vector", True)]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("book, body, status", [
+    ("c_novel", {"question": "Who waits?"}, 404),
+    ("a_novel", {"question": "  "}, 422),
+    ("a_novel", {"question": "Who waits?", "mode": "fuzzy"}, 422),
+])
+def test_ask_checks_the_book_and_the_question_before_answering(client, asked, book, body, status):
+    assert client.post(f"/api/books/{book}/ask", json=body).status_code == status
+    assert asked == []
+
+
 def test_a_database_that_is_down_answers_503(monkeypatch):
     def refuse():
         raise psycopg.OperationalError("connection refused")

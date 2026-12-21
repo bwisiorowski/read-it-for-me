@@ -1,10 +1,12 @@
+from typing import Annotated, Literal
+
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from rag import db
-from rag.answer import page_names
+from rag.answer import answer, page_names
 from rag.llm import LLMError
 from rag.summarize import STORED
 
@@ -36,9 +38,36 @@ class Summaries(BaseModel):
     chapters: list[Summary]
 
 
+class Question(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    mode: Literal["vector", "keyword", "hybrid"] = "vector"
+    summaries: bool = False  # add up to 2 chapter or book summaries to the excerpts, mode vector only
+
+
+class Citation(BaseModel):
+    n: int
+    pages: list[str]  # page names; a summary's first and last
+    page_index: int  # the PDF page a viewer opens: the excerpt's first, 0-based
+    chapter: str | None
+    summary: str | None = None  # "chapter" or "book" when the excerpt was a summary
+
+
+class Answer(BaseModel):
+    answer: str
+    refused: bool
+    citations: list[Citation]
+    problems: list[str]
+    timing: dict[str, float]  # seconds: retrieve, generate, total
+
+
 def connection():
     with db.connect() as conn:
         yield conn
+
+
+def require_book(book: str, conn: psycopg.Connection) -> None:
+    if conn.execute("SELECT 1 FROM books WHERE name = %s", (book,)).fetchone() is None:
+        raise HTTPException(404, f"{book} isn't in the database")
 
 
 @app.get("/api/books")
@@ -51,12 +80,22 @@ def books(conn: psycopg.Connection = Depends(connection)) -> list[Book]:
 def summaries(book: str, conn: psycopg.Connection = Depends(connection)) -> Summaries:
     rows = conn.execute(STORED, (book,)).fetchall()
     if not rows:
-        known = conn.execute("SELECT 1 FROM books WHERE name = %s", (book,)).fetchone()
-        raise HTTPException(404, f"{book} has no summaries yet" if known else f"{book} isn't in the database")
+        require_book(book, conn)
+        raise HTTPException(404, f"{book} has no summaries yet")
     names = page_names(book)
     *chapters, whole = [Summary(chapter=chapter, first_page=names[first], last_page=names[last], text=text)
                         for _, chapter, first, last, text in rows]  # the book's summary is stored last
     return Summaries(book=whole, chapters=chapters)
+
+
+@app.post("/api/books/{book}/ask")
+def ask(book: str, body: Question, conn: psycopg.Connection = Depends(connection)) -> Answer:
+    require_book(book, conn)
+    result = answer(body.question, book, conn=conn, mode=body.mode, use_summaries=body.summaries)
+    excerpts = result["excerpts"]
+    citations = [{**citation, "page_index": excerpts[citation["n"] - 1]["pages"][0]}
+                 for citation in result["citations"]]
+    return Answer.model_validate({**result, "citations": citations})
 
 
 # {"detail": message}, as in FastAPI's own errors
