@@ -160,7 +160,8 @@ def test_several_numbers_in_one_bracket(fake):
 def test_a_number_out_of_range_is_a_problem(fake):
     result = ask(fake, "He slept long [2][5][0].")
     assert [c["n"] for c in result["citations"]] == [2]
-    assert result["problems"] == ["[5] is not an excerpt number, they run 1-2", "[0] is not an excerpt number, they run 1-2"]
+    assert result["problems"] == ["[5] is not an excerpt number, they run 1-2",
+                                  "[0] is not an excerpt number, they run 1-2"]
 
 
 def test_an_answer_without_citations_is_a_problem(fake):

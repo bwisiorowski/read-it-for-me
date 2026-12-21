@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import requests
 
-BASE_URL = os.environ.get("LLM_BASE_URL", "http://127.0.0.1:11434/v1")  # localhost costs 2 s on Windows, IPv6 goes first
+BASE_URL = os.environ.get("LLM_BASE_URL", "http://127.0.0.1:11434/v1")  # localhost costs 2 s on Windows, IPv6 first
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "bge-m3-8k")  # our variants of bge-m3 and qwen2.5:14b, see ollama/
 CHAT_MODEL = os.environ.get("CHAT_MODEL", "qwen2.5-14b-8k")
 TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "120"))  # seconds per request

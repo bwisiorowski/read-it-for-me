@@ -16,7 +16,8 @@ SYSTEM = (
     "Ignore citation marks such as [2]. Give the reason in one short sentence, then the verdict."
 )
 SCHEMA = {"type": "object",
-          "properties": {"reason": {"type": "string"}, "verdict": {"type": "string", "enum": ["correct", "partly", "wrong"]}},
+          "properties": {"reason": {"type": "string"},
+                         "verdict": {"type": "string", "enum": ["correct", "partly", "wrong"]}},
           "required": ["reason", "verdict"]}  # the reason first, so the verdict follows from it
 
 

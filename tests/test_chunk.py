@@ -72,8 +72,8 @@ def test_merges_paragraphs_up_to_the_size():
 
 def test_crosses_pages_and_records_them():
     first = chunk_units("a_novel", NOVEL, size=30)[0]
-    assert first == {"book": "a_novel", "id": "a_novel-0", "text": "ONE\naaaa.\nbbbb.\ncccc.\ndddd.", "pages": [1, 2],
-                     "chapter": "One", "blocks": [[1, 0], [1, 1], [1, 2], [2, 0], [2, 1]]}
+    assert first == {"book": "a_novel", "text": "ONE\naaaa.\nbbbb.\ncccc.\ndddd.", "pages": [1, 2], "chapter": "One",
+                     "blocks": [[1, 0], [1, 1], [1, 2], [2, 0], [2, 1]]}
 
 
 def test_never_crosses_a_chapter_boundary():

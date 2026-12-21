@@ -7,7 +7,7 @@ from rag.retrieval import fuse, retrieve
 from rag.store import load
 
 MODEL = llm.EMBED_MODEL
-SETTINGS = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
+SETTINGS = {"size": 2000}
 QUERY = np.zeros(1024, dtype=np.float32)
 QUERY[:2] = [0.6, 0.8]
 
@@ -78,9 +78,10 @@ def test_retrieve_refuses_a_book_embedded_with_another_model(conn, monkeypatch):
 
 @pytest.mark.db
 def test_evaluate_db_gives_the_same_hits_as_numpy(loaded):
-    questions = [{"book": "a_novel", "type": "fact", "question": "?", "answer": "", "pages": [5], "evidence": ["same as"]},
-                 {"book": "a_novel", "type": "fact", "question": "?", "answer": "", "pages": [1], "evidence": ["far"]},
-                 {"book": "b_novel", "type": "who", "question": "?", "answer": "", "pages": [3], "evidence": ["nope"]}]
+    questions = [
+        {"book": "a_novel", "type": "fact", "question": "?", "answer": "", "pages": [5], "evidence": ["same as"]},
+        {"book": "a_novel", "type": "fact", "question": "?", "answer": "", "pages": [1], "evidence": ["far"]},
+        {"book": "b_novel", "type": "who", "question": "?", "answer": "", "pages": [3], "evidence": ["nope"]}]
     from_numpy = [score(q, numpy_ranking(q["book"])[:10]) for q in questions]
     from_db = evaluate_db(questions, loaded)
     assert [(r["page"], r["evidence"]) for r in from_db] == [(r["page"], r["evidence"]) for r in from_numpy] == [

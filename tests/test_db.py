@@ -58,8 +58,7 @@ def test_load_refuses_vectors_that_do_not_match_the_units():
 
 
 def unit(book, n, pages):
-    return {"book": book, "id": f"{book}-{n}", "text": f"text {n}", "pages": pages, "chapter": "One",
-            "blocks": [[pages[0], n]]}
+    return {"book": book, "text": f"text {n}", "pages": pages, "chapter": "One", "blocks": [[pages[0], n]]}
 
 
 def vectors(n, dim=1024):

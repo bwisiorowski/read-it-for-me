@@ -1,6 +1,6 @@
 import re
 
-# 2000 was the most even in both books; 3200 ties it but fits the Stage 5 budget worse and cites more pages
+# 2000 was the most even in both books; 3200 ties it but fits the answer prompt's budget worse and cites more pages
 DEFAULT_SIZE = 2000
 SENTENCE_END = re.compile(r"[.?!…][”’\"')\]]*\s+")  # went. “Who?” here. . . . ”
 
@@ -70,11 +70,11 @@ def group_items(items: list[dict], size: int) -> list[list[dict]]:
 
 
 def chunk_units(book: str, data: dict, size: int = DEFAULT_SIZE) -> list[dict]:
-    """Chunks of one clean book in the units format."""
-    return [{"book": book, "id": f"{book}-{n}", "text": "\n".join(item["text"] for item in group),
+    """One clean book's chunks: their text, pages, chapter and the blocks they hold."""
+    return [{"book": book, "text": "\n".join(item["text"] for item in group),
              "pages": sorted({item["page"] for item in group}), "chapter": group[0]["chapter"],
              "blocks": [list(b) for b in dict.fromkeys((x["page"], x["block"]) for x in group)]}
-            for n, group in enumerate(group_items(book_items(data, size), size))]
+            for group in group_items(book_items(data, size), size)]
 
 
 def book_title(name: str) -> str:

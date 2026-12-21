@@ -7,7 +7,7 @@ from rag import llm, summarize
 from rag.store import load
 from rag.summarize import parts_of, stored_summary, summarize_book
 
-SETTINGS = {"index": "chunks2000", "size": 2000, "overlap": 0, "prefix": False}
+SETTINGS = {"size": 2000}
 LEVELS = {summarize.CHUNK_SYSTEM: "chunk", summarize.CHAPTER_SYSTEM: "chapter", summarize.PART_SYSTEM: "part"}
 BOOK_SYSTEM = re.compile(re.escape(summarize.BOOK_SYSTEM).replace(re.escape("{chapters}"), r"\d+"))
 
@@ -144,7 +144,8 @@ def test_the_book_asks_for_about_one_sentence_per_chapter_and_gets_twice_the_tok
 def test_a_summary_cut_off_at_its_limit_names_the_step_book_and_chapters(conn, fakes, monkeypatch, step, where):
     def generate(prompt, system=None, temperature=0.0, max_tokens=1024):
         if level(system) == step:
-            raise llm.LLMError(f"The answer was cut off at max_tokens={max_tokens}: raise it or ask for a shorter answer")
+            raise llm.LLMError(f"The answer was cut off at max_tokens={max_tokens}: raise it or ask for a shorter "
+                               "answer")
         return "<summary>"
 
     monkeypatch.setattr(llm, "generate", generate)

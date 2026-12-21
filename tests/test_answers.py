@@ -140,7 +140,8 @@ def test_every_question_is_answered_graded_and_judged(fakes, tmp_path):
     assert [row.get("good") for row in rows] == [True, False, False, True, False, None]
     assert [row.get("supported") for row in rows] == [True, False, True, False, False, None]
     first = rows[0]
-    assert (first["verdict"], first["reason"], first["checks"]["evidence_cited"]) == ("correct", "reason for good", True)
+    assert (first["verdict"], first["reason"], first["checks"]["evidence_cited"]) == (
+        "correct", "reason for good", True)
     assert {"answer", "refused", "citations", "problems", "checks", "seconds", "judge_seconds"} <= set(first)
 
 
@@ -159,7 +160,8 @@ def test_a_judge_error_is_recorded_too(fakes, tmp_path, monkeypatch):
 
     monkeypatch.setattr(answers, "judge", failing_judge)
     run("base")
-    assert [row["error"] for row in saved(tmp_path, "base")["rows"]][:2] == ["The judge's reply isn't a verdict: ..."] * 2
+    errors = [row["error"] for row in saved(tmp_path, "base")["rows"]]
+    assert errors[:2] == ["The judge's reply isn't a verdict: ..."] * 2
 
 
 def test_the_summary_keeps_the_old_counts_and_adds_the_scoreboard(fakes, tmp_path):

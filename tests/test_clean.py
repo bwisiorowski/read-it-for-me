@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from rag.clean import (book_stats, chapter_starts, chars, classify_pages, clean_book, clean_raw, ends_mid_paragraph,
-                       is_blank, is_contents, join_drop_cap, join_lines, join_wrapped_headings, load_raw, page_blocks,
+                       is_blank, is_contents, join_drop_cap, join_lines, join_wrapped_headings, page_blocks,
                        print_summary, reading_order, remove_furniture, split_paragraphs, tag_line, text_range)
 
 WHITE_NIGHTS_RAW = Path(__file__).resolve().parents[1] / "data" / "raw" / "white_nights.json"
@@ -556,23 +556,11 @@ def test_remove_furniture_keeps_every_character_and_its_input():
         assert chars(text_of(p["lines"] + p["removed"])) == chars(text_of(raw["lines"]))
 
 
-def test_load_raw_rejects_old_schema(tmp_path):
-    path = tmp_path / "old.json"
-    path.write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
-    with pytest.raises(ValueError, match="schema_version 1"):
-        load_raw(path)
-
-
-def test_clean_raw_rejects_old_schema():
-    with pytest.raises(ValueError, match="schema_version 1"):
-        clean_raw({"schema_version": 1, "pages": []})
-
-
 @pytest.fixture
 def white_nights_raw():
     if not WHITE_NIGHTS_RAW.is_file():
         pytest.skip("data/raw/white_nights.json isn't there")
-    return load_raw(WHITE_NIGHTS_RAW)
+    return json.loads(WHITE_NIGHTS_RAW.read_text(encoding="utf-8"))
 
 
 def test_clean_raw_runs_every_cleaning_step(white_nights_raw):

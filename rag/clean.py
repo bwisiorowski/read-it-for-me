@@ -1,10 +1,7 @@
-import json
 import re
 from collections import Counter
-from pathlib import Path
 
-SCHEMA_VERSION = 2  # raw JSON version this script reads
-CLEAN_SCHEMA_VERSION = 1  # clean JSON version this script writes: its own format, so not the raw number
+CLEAN_SCHEMA_VERSION = 1  # clean JSON version this module writes: its own format, not the raw JSON's
 PAGE_NUMBER = re.compile(r"\d+|[ivxlcdm]+", re.IGNORECASE)  # 12, xiv
 CENTER_TOLERANCE = 3.0  # points a heading's center may be off the text column's center
 HEADING_FACTOR = 1.1  # a bold line this many times the body size is a heading, wherever it sits
@@ -21,20 +18,6 @@ PARAGRAPH_GAP = 1.2  # a y0 gap over this many line gaps starts a paragraph; Sle
 EDGE_TOLERANCE = 2.0  # x distance that still counts as reaching the right edge
 MIN_FULL_SHARE = 0.5  # if fewer lines reach the right edge, go by punctuation instead
 SENTENCE_END = re.compile(r"[.?!…]\s*[”’\"')\]]*\s*$")  # went. “Who?” here. . . . ”
-
-
-def check_schema(data: dict) -> dict:
-    """The raw book, or a ValueError if it has another schema version."""
-    # shortcut: a JSON file whose top level isn't an object crashes here with AttributeError, add a type check if other files land in data/raw
-    version = data.get("schema_version")
-    if version != SCHEMA_VERSION:
-        raise ValueError(f"schema_version {version}, expected {SCHEMA_VERSION}. Re-run python -m rag ingest.")
-    return data
-
-
-def load_raw(path: Path) -> dict:
-    """Read a raw book JSON and refuse other schema versions."""
-    return check_schema(json.loads(path.read_text(encoding="utf-8")))
 
 
 def chars(text: str) -> list[str]:
@@ -169,7 +152,9 @@ def book_stats(data: dict) -> dict:
 
 
 def heading_bookmarks(data: dict, stats: dict) -> list[tuple[str, int]]:
-    """(title, page_index) of level-1 TOC entries that are a heading on their target page or the first non-blank page after it."""
+    """(title, page_index) of level-1 TOC entries that are a heading on their target page or on the first non-blank
+    page after it.
+    """
     pages = data["pages"]
     starts = []
     for level, title, page in data["toc"]:
@@ -295,7 +280,8 @@ def join_lines(lines: list[dict]) -> str:
 def is_inline_heading(paragraph: list[dict], stats: dict) -> bool:
     """True for a one-line paragraph in the body font, in capitals, without double quotes: MORNING, not “NASTENKA.”"""
     text = paragraph[0]["text"]
-    return len(paragraph) == 1 and paragraph[0]["size"] == stats["size"] and text.isupper() and not set(text) & set("“”\"")
+    return (len(paragraph) == 1 and paragraph[0]["size"] == stats["size"] and text.isupper()
+            and not set(text) & set("“”\""))
 
 
 def page_blocks(paragraphs: list[list[dict]], stats: dict) -> list[dict]:
@@ -320,11 +306,11 @@ def clean_book(data: dict, stats: dict, kinds: list[str]) -> dict:
         blocks = page_blocks(paragraphs, stats)
         continues = False
         if kind == "body" and blocks:
-            continues = blocks[0]["type"] == "paragraph" and last_line is not None and ends_mid_paragraph(last_line, stats)
+            continues = (blocks[0]["type"] == "paragraph" and last_line is not None
+                         and ends_mid_paragraph(last_line, stats))
             last_line = paragraphs[-1][-1] if blocks[-1]["type"] == "paragraph" else None
         pages.append({"page_index": p["page_index"], "page_label": p["page_label"], "printed_page": p["printed_page"],
-                      "kind": kind,
-                      "continues_previous": continues, "blocks": blocks,
+                      "kind": kind, "continues_previous": continues, "blocks": blocks,
                       "removed": [line["text"] for line in p["removed"]]})
     chapters = [{"title": title, "page_index": i} for title, i in chapter_starts(data, stats)]
     return {"schema_version": CLEAN_SCHEMA_VERSION, "source": data["source"], "stats": stats, "chapters": chapters,
@@ -333,7 +319,7 @@ def clean_book(data: dict, stats: dict, kinds: list[str]) -> dict:
 
 def clean_raw(raw: dict) -> dict:
     """The clean JSON of a raw book: furniture removed, pages classified, text split into blocks."""
-    data = remove_furniture(check_schema(raw))
+    data = remove_furniture(raw)
     stats = book_stats(data)
     return clean_book(data, stats, classify_pages(data, stats))
 

@@ -105,7 +105,7 @@ def git_state() -> dict:
 
 def run(label: str, k: int = DEFAULT_K, force: bool = False, mode: str = "vector",
         use_summaries: bool = False) -> dict:
-    """Answer, grade and judge every eval question, print the scoreboard and save it to evaluation/results/<label>.json."""
+    """Answer, grade and judge every question, print the scoreboard, save it to evaluation/results/<label>.json."""
     if not LABEL.fullmatch(label):
         raise ValueError(f"label {label!r}: use only letters, digits, '.', '-' and '_'")
     path = RESULTS_DIR / f"{label}.json"
@@ -120,7 +120,8 @@ def run(label: str, k: int = DEFAULT_K, force: bool = False, mode: str = "vector
         for n, question in enumerate(questions, 1):
             row = score_question(question, k, conn, mode, use_summaries)
             rows.append(row)
-            status = f"ERROR {row['error']}" if "error" in row else f"{'good' if row['good'] else '    '} {row['verdict']:8}"
+            status = (f"ERROR {row['error']}" if "error" in row
+                      else f"{'good' if row['good'] else '    '} {row['verdict']:8}")
             print(f"{n:2}. {status} {question['question']}")
     results = {"label": label, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "settings": settings, "summary": scoreboard(rows), "rows": rows}
@@ -168,14 +169,16 @@ def compare(label_a: str, label_b: str) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Score every eval question into evaluation/results, or compare two runs.")
+    parser = argparse.ArgumentParser(
+        description="Score every eval question into evaluation/results, or compare two runs.")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--label", help="name of this run, saved to evaluation/results/<label>.json")
     mode.add_argument("--compare", nargs=2, metavar=("A", "B"), help="two saved runs to compare, by label")
     parser.add_argument("--k", type=int, default=DEFAULT_K, help=f"excerpts per question, default {DEFAULT_K}")
     parser.add_argument("--force", action="store_true", help="overwrite a saved run with the same label")
     parser.add_argument("--mode", choices=MODES, default="vector", help="retrieval mode, default vector")
-    parser.add_argument("--summaries", action="store_true", help="add up to 2 chapter or book summaries after the k chunks")
+    parser.add_argument("--summaries", action="store_true",
+                        help="add up to 2 chapter or book summaries after the k chunks")
     return parser
 
 

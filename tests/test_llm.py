@@ -24,7 +24,8 @@ class FakeResponse:
 
 
 def chat_reply(prompt_tokens=30, finish_reason="stop"):
-    return FakeResponse({"choices": [{"message": {"role": "assistant", "content": "Blue"}, "finish_reason": finish_reason}],
+    message = {"role": "assistant", "content": "Blue"}
+    return FakeResponse({"choices": [{"message": message, "finish_reason": finish_reason}],
                          "usage": {"prompt_tokens": prompt_tokens}})
 
 
@@ -262,7 +263,8 @@ def test_real_ollama(ollama, monkeypatch):
     assert "ok" in llm.generate("Reply with the single word: ok").lower()
     schema = {"type": "object", "properties": {"colour": {"type": "string", "enum": ["teal", "ochre"]}},
               "required": ["colour"]}
-    assert json.loads(llm.generate("What is 2 + 2? Answer in one sentence.", schema=schema))["colour"] in ("teal", "ochre")
+    reply = llm.generate("What is 2 + 2? Answer in one sentence.", schema=schema)
+    assert json.loads(reply)["colour"] in ("teal", "ochre")
     # past the limits of the plain models: they cut embeddings at 2048 tokens and prompts at 4096, without an error
     reply = llm.post("/embeddings", {"model": llm.EMBED_MODEL, "input": ["word " * 2400]})
     assert reply["usage"]["prompt_tokens"] > 2048

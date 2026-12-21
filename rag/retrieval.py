@@ -13,7 +13,7 @@ SELECT chunk_index, text, pages, chapter, -(embedding <#> %(query)s) AS score
 FROM chunks WHERE book_id = %(book_id)s
 ORDER BY embedding <#> %(query)s, chunk_index
 LIMIT %(k)s
-"""  # <#> is the negative inner product; a tie keeps chunk order, as the numpy search does
+"""  # <#> is the negative inner product; a tie keeps chunk order
 NEAREST_SUMMARIES = """
 SELECT level, chapter, first_page, last_page, text, -(embedding <#> %(query)s) AS score
 FROM summaries WHERE book_id = %(book_id)s AND embedding IS NOT NULL

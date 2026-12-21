@@ -40,7 +40,8 @@ def print_answer(result: dict) -> None:
         print("\nSources:")
         for citation in result["citations"]:
             if citation.get("summary"):
-                print(f"  [{citation['n']}] {summary_label(citation['chapter'], citation['summary'], citation['pages'])}")
+                label = summary_label(citation["chapter"], citation["summary"], citation["pages"])
+                print(f"  [{citation['n']}] {label}")
                 continue
             chapter = f", {citation['chapter']}" if citation["chapter"] else ""
             print(f"  [{citation['n']}] {pages_text(citation['pages'])}{chapter}")

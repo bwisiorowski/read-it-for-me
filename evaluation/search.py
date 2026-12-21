@@ -13,6 +13,7 @@ QUESTIONS_PATH = Path(__file__).resolve().parent / "questions.json"
 KS = (1, 3, 10)
 EVIDENCE_KS = (1, 3, 5, 8, 10)  # 8 is answer.py's k
 COLUMNS = [("page", k) for k in KS] + [("evidence", k) for k in EVIDENCE_KS]
+HEADER = f"  {'':34} {'n':>4}" + "".join(f"{f'{by[:4]}@{k}':>9}" for by, k in COLUMNS)
 
 
 def normalize(text: str) -> str:
@@ -54,9 +55,6 @@ def hit_counts(results: list[dict]) -> dict:
 def table_row(label: str, results: list[dict]) -> str:
     counts = hit_counts(results)
     return f"  {label:34} {len(results):4}" + "".join(f"{counts[column]:>9}" for column in COLUMNS)
-
-
-HEADER = f"  {'':34} {'n':>4}" + "".join(f"{f'{by[:4]}@{k}':>9}" for by, k in COLUMNS)
 
 
 def report(name: str, size: int, results: list[dict]) -> None:

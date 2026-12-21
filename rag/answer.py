@@ -116,7 +116,8 @@ def answer(question: str, book: str, k: int = DEFAULT_K, conn: psycopg.Connectio
     """Answer from a book's k best chunks, found by retrieve() in mode: {answer, refused, citations, problems, timing}.
 
     use_summaries adds up to 2 chapter or book summaries after the k chunks, cited with their page range.
-    The model cites excerpt numbers, never pages, so it can't invent a page: the code maps each number to its chunk's pages.
+    The model cites excerpt numbers, never pages, so it can't invent a page: the code maps each number to its
+    chunk's pages.
     """
     if conn is None:
         with db.connect() as conn:

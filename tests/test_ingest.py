@@ -68,8 +68,8 @@ def test_steps_run_in_order_on_each_others_results(calls, a_pdf):
     assert (args["print_report"], args["clean_raw"], args["print_summary"]) == ((RAW,), (RAW,), (RAW, CLEAN))
     assert args["embed"] == (["ONE\nIt was a night."],)  # the body chunks of CLEAN, at the default size
     conn, units, vectors, model, settings = args["load"]
-    assert (conn, [u["id"] for u in units], vectors.shape, model, settings) == (
-        CONN, ["a_novel-0"], (1, 4), llm.EMBED_MODEL, SETTINGS)
+    assert (conn, [u["book"] for u in units], vectors.shape, model, settings) == (
+        CONN, ["a_novel"], (1, 4), llm.EMBED_MODEL, SETTINGS)
 
 
 def test_chunks_that_lose_text_stop_the_ingest_before_embedding(calls, a_pdf, monkeypatch):
@@ -126,7 +126,7 @@ def test_a_real_pdf_end_to_end(conn, ollama, monkeypatch, tmp_path):
     raw = json.loads((tmp_path / "raw" / "white_nights.json").read_text(encoding="utf-8"))
     assert (tmp_path / "clean" / "white_nights.json").is_file()
     assert {key: result[key] for key in ("book", "pages", "chunks")} == {
-        "book": "white_nights", "pages": raw["page_count"], "chunks": 66}  # as many as the chunks2000 index has
+        "book": "white_nights", "pages": raw["page_count"], "chunks": 66}  # as many as v1 stored
     assert conn.execute("SELECT name, embed_model, chunk_settings FROM books").fetchall() == [
         ("white_nights", llm.EMBED_MODEL, SETTINGS)]
     assert conn.execute("SELECT count(*) FROM chunks").fetchone()[0] == 66
