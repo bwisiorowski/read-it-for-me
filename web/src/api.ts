@@ -34,6 +34,14 @@ const post = <T>(path: string, body: object) =>
 // the CLI names a book after its file, so a name can hold a # or a %
 const bookPath = (book: string) => `/api/books/${encodeURIComponent(book)}`
 
+// as book_name in api/main.py does it, to know before an upload whether the book is already there
+export const bookName = (file: string) =>
+  (file.replace(/\.[^.]*$/, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join('_')
+
+// a new book has no title in the list yet, so this makes it as rag/chunk.py does
+const bookTitle = (book: string) =>
+  book.replaceAll('_', ' ').replace(/(?<!\p{L})\p{L}/gu, (letter) => letter.toUpperCase())
+
 export const getBooks = () => request<Book[]>('/api/books')
 export const getJobs = () => request<Job[]>('/api/jobs')
 export const getSummaries = (book: string) => request<Summaries>(`${bookPath(book)}/summaries`)
@@ -43,32 +51,27 @@ export const summarizeBook = (book: string) => post<Job>(`${bookPath(book)}/summ
 // navpanes=0 hides the viewer's thumbnails, which take up more than half of it
 export const pdfUrl = (book: string, pageIndex: number) => `${bookPath(book)}/pdf#page=${pageIndex + 1}&navpanes=0`
 
-// worded as the CLI prints it
-export function citationLabel({ n, pages, chapter }: Citation): string {
-  const label = `[${n}] ${pages.length === 1 ? 'page' : 'pages'} ${pages.join(', ')}`
-  return chapter ? `${label}, ${chapter}` : label
-}
+export const citedPages = ({ pages }: Citation) => `${pages.length === 1 ? 'page' : 'pages'} ${pages.join(', ')}`
 
-export function chapterTitle({ chapter, first_page, last_page }: Summary): string {
-  const pages = first_page === last_page ? `page ${first_page}` : `pages ${first_page}-${last_page}`
-  return chapter ? `${chapter}, ${pages}` : pages
-}
+export const chapterPages = ({ first_page, last_page }: Summary) =>
+  first_page === last_page ? first_page : `${first_page}-${last_page}`
 
 export const unfinished = (job: Job) => job.status === 'queued' || job.status === 'running'
 
 export function describeJob({ book, kind, status, result, error }: Job): string {
+  const title = bookTitle(book)
   switch (status) {
     case 'queued':
-      return `${book} is waiting for another job to finish...`
+      return `${title} is in the queue...`
     case 'running':
       return kind === 'ingest'
-        ? `Reading and indexing ${book}...`
-        : `Summarizing ${book}, which can take minutes...`
+        ? `Reading and indexing ${title}...`
+        : `Summarizing ${title}, which can take minutes...`
     case 'done':
       return kind === 'ingest'
-        ? `${book} is ready: ${result?.pages} pages, ${result?.chunks} chunks`
-        : `${book} is summarized`
+        ? `${title} is ready: ${result?.pages} pages, ${result?.chunks} chunks`
+        : `${title} is summarized`
     case 'failed':
-      return `${book} failed: ${error}`
+      return `${title} failed: ${error}`
   }
 }

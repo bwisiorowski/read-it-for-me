@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  chapterTitle,
+  chapterPages,
   describeJob,
   getSummaries,
   summarizeBook,
@@ -32,10 +32,12 @@ function Summarize({ book, job, onStart }: { book: Book; job?: Job; onStart: (jo
 
   return (
     <section>
-      <h2>Summary of {book.title}</h2>
-      <button onClick={start} disabled={job && unfinished(job)}>
-        {book.summarized ? 'Summarize again' : 'Summarize'}
-      </button>
+      <header>
+        <h2>Summary</h2>
+        <button className={book.summarized ? 'quiet' : undefined} onClick={start} disabled={job && unfinished(job)}>
+          {book.summarized ? 'Summarize again' : 'Summarize'}
+        </button>
+      </header>
       <p role="status">{job && describeJob(job)}</p>
       {error && <p role="alert">{error}</p>}
       {summaries && (
@@ -43,7 +45,9 @@ function Summarize({ book, job, onStart }: { book: Book; job?: Job; onStart: (jo
           <p>{summaries.book.text}</p>
           {summaries.chapters.map((chapter, i) => (
             <details key={i}>
-              <summary>{chapterTitle(chapter)}</summary>
+              <summary>
+                <b>{chapterPages(chapter)}</b> {chapter.chapter ?? 'No chapter'}
+              </summary>
               <p>{chapter.text}</p>
             </details>
           ))}

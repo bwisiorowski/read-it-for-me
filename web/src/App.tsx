@@ -3,6 +3,7 @@ import { getBooks, getJobs, pdfUrl, unfinished, type Book, type Job } from './ap
 import Ask from './Ask.tsx'
 import Summarize from './Summarize.tsx'
 import Upload from './Upload.tsx'
+import logo from './logo.png'
 
 function App() {
   const [books, setBooks] = useState<Book[]>()
@@ -48,34 +49,32 @@ function App() {
 
   return (
     <>
+      <aside>
+        <h1>
+          <img src={logo} alt="Read It For Me" />
+        </h1>
+        <nav aria-label="Books">
+          {books?.map((book) => (
+            <button key={book.name} aria-current={book === open} onClick={() => select(book)}>
+              {book.title}
+            </button>
+          ))}
+        </nav>
+        <Upload books={books ?? []} job={jobs.findLast(({ kind }) => kind === 'ingest')} onStart={follow} />
+      </aside>
       <main>
-        <h1>read-it-for-me</h1>
         {error && <p role="alert">{error}</p>}
-        {books?.length === 0 && <p>No books yet. Upload a PDF to start.</p>}
-        {!!books?.length && (
-          <table>
-            <thead>
-              <tr>
-                <th>Book</th>
-                <th>Chunks</th>
-                <th>Summary</th>
-              </tr>
-            </thead>
-            <tbody>
-              {books.map((book) => (
-                <tr key={book.name}>
-                  <td>
-                    <button onClick={() => select(book)}>{book.title}</button>
-                  </td>
-                  <td>{book.chunks}</td>
-                  <td>{book.summarized ? 'yes' : 'not yet'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {books && !open && (
+          <p className="hint">
+            <svg viewBox="0 0 160 64" aria-hidden="true">
+              <path d="M152 32H12M36 8 12 32l24 24" />
+            </svg>
+            {books.length ? 'Pick a book to ask about it' : 'No books yet. Add a PDF to start'}
+          </p>
         )}
         {open && (
           <Fragment key={open.name}>
+            <h2 className="title">{open.title}</h2>
             <Ask book={open} onCite={showPage} />
             <Summarize
               book={open}
@@ -84,7 +83,6 @@ function App() {
             />
           </Fragment>
         )}
-        <Upload job={jobs.findLast(({ kind }) => kind === 'ingest')} onStart={follow} />
       </main>
       {open && (
         <iframe

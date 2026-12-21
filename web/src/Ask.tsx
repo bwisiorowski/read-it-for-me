@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { askBook, citationLabel, type Answer, type Book } from './api.ts'
+import { askBook, citedPages, type Answer, type Book } from './api.ts'
 
 function Ask({ book, onCite }: { book: Book; onCite: (pageIndex: number) => void }) {
   const [answer, setAnswer] = useState<Answer>()
@@ -24,18 +24,19 @@ function Ask({ book, onCite }: { book: Book; onCite: (pageIndex: number) => void
   return (
     <section>
       <form onSubmit={ask}>
-        <h2>Ask {book.title}</h2>
-        <label>
-          Question <input name="question" size={60} required autoFocus />
-        </label>
+        <input name="question" aria-label="Question" placeholder={`Ask ${book.title} a question`} required autoFocus />
         <button disabled={busy}>Ask</button>
       </form>
-      <p role="status">{answer ? answer.answer : message}</p>
+      <p role="status" className="answer">
+        {answer ? answer.answer : message}
+      </p>
       {answer && (
         <ul className="citations">
           {answer.citations.map((citation) => (
             <li key={citation.n}>
-              <button onClick={() => onCite(citation.page_index)}>{citationLabel(citation)}</button>
+              <button onClick={() => onCite(citation.page_index)}>
+                <mark>{citedPages(citation)}</mark> [{citation.n}] {citation.chapter}
+              </button>
             </li>
           ))}
         </ul>

@@ -1,93 +1,432 @@
 :root {
+  /* the logo's colours */
+  --cream: #fdf4e0;
+  --brown: #55321a;
+  --copper: #c17e3b;
+  --tan: #cd8d4b;
+
+  --ink: var(--brown);
+  --paper: #fff;
+  --accent: var(--copper);
+  --error: #b3261e;
   font-family: system-ui, sans-serif;
   line-height: 1.5;
   color-scheme: light dark;
 }
 
-body {
-  margin: 0;
-}
-
-main {
-  padding: 1rem max(1rem, 50% - 23rem);
-  overflow: auto;
-}
-
-iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-
-/* an open book takes half the window, and each half scrolls on its own */
-#root:has(iframe) {
-  display: grid;
-  grid-template-rows: 1fr 1fr;
-  height: 100vh;
-}
-
-@media (min-width: 60rem) {
-  #root:has(iframe) {
-    grid-template: 1fr / 1fr 1fr;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: var(--cream);
+    --paper: #1e120b;
+    --accent: var(--tan);
+    --error: #ff9d93;
   }
 }
 
-table {
-  width: 100%;
-  border-collapse: collapse;
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
 }
 
-th,
-td {
-  padding: 0.4rem 0.6rem;
-  border-bottom: 1px solid #8884;
+/* the logo's own cream, so the picture has no edges, in dark mode too */
+aside {
+  --ink: var(--brown);
+  --paper: var(--cream);
+  --accent: var(--copper);
+  --error: #b3261e;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  padding: 1.25rem 1.875rem 1.875rem;
+  background: var(--paper);
+  color: var(--ink);
+  color-scheme: light;
+}
+
+main {
+  padding: 2rem 1.75rem;
+}
+
+main > * {
+  max-width: 40rem;
+}
+
+/* in a narrow window the PDF keeps to the lower half while the rest scrolls,
+   and the padding scrolls the focused question box clear of it */
+html {
+  scroll-padding-bottom: 90vh;
+}
+
+iframe {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  width: 100%;
+  height: 50vh;
+  border: 0;
+}
+
+@media (min-width: 48rem) {
+  #root {
+    display: grid;
+    grid-template-columns: 19rem 1fr;
+    height: 100vh;
+  }
+
+  #root:has(iframe) {
+    grid-template-rows: 1fr 1fr;
+  }
+
+  aside {
+    grid-row: 1 / -1;
+  }
+
+  aside,
+  main {
+    overflow: auto;
+  }
+
+  main {
+    scrollbar-gutter: stable; /* or the text reflows when a chapter unfolds */
+  }
+
+  iframe {
+    height: 100%;
+  }
+}
+
+@media (min-width: 75rem) {
+  #root:has(iframe) {
+    grid-template: 1fr / 19rem 1fr 1fr;
+  }
+}
+
+h1 {
+  margin: 0 -1.875rem;
+}
+
+/* the logo has wide margins: the side ones pad the column, the top and bottom ones are cut off */
+h1 img {
+  display: block;
+  width: 19rem;
+  aspect-ratio: 1536 / 466;
+  object-fit: cover;
+  object-position: 0 47%;
+}
+
+.hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  max-width: none;
+  font-size: 2rem;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* the books are above in a narrow window, on the left in a wide one */
+.hint svg {
+  width: 5rem;
+  margin: 1.5rem 0;
+  rotate: 90deg;
+}
+
+.hint path,
+.arrow,
+.rays {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 22;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hint path {
+  stroke-width: 10;
+}
+
+@media (min-width: 48rem) {
+  main:has(.hint) {
+    display: grid;
+    place-content: center;
+  }
+
+  .hint {
+    flex-direction: row;
+    gap: 2.5rem;
+    font-size: 3.5rem;
+  }
+
+  .hint svg {
+    width: 11rem;
+    margin: 0;
+    rotate: none;
+  }
+}
+
+/* the open book's name, where there is room for it between the question box and the PDF */
+.title {
+  display: none;
+}
+
+@media (min-width: 144rem) {
+  .title {
+    display: block;
+    float: right;
+    position: sticky;
+    top: 0;
+    width: calc(100% - 43rem); /* past the text and a gap */
+    max-width: none;
+    color: var(--accent);
+    font-size: 2.75rem;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.625rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+p {
+  margin: 0.5rem 0 1rem;
+  white-space: pre-line; /* answers and summaries can have paragraphs */
+}
+
+button {
+  padding: 0.55rem 1.25rem;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* these read as text: the books, the citations, "Summarize again" */
+nav button,
+.citations button,
+.quiet {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
   text-align: left;
 }
 
-form {
+.quiet {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+nav {
   display: flex;
   flex-direction: column;
   align-items: start;
-  gap: 0.6rem;
-  margin-top: 2rem;
+  margin: 0 -0.75rem;
 }
 
-label,
+nav button {
+  padding: 0.375rem 0.75rem;
+  font-weight: 700;
+}
+
+nav button:hover,
+nav [aria-current='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.citations button:hover mark {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+aside form {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding: 1.5rem 1rem;
+  border: 2px dashed var(--accent);
+  font-size: 0.9375rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+aside form:has([type='file']):hover,
+.dragging {
+  border-style: solid;
+  background: #fff;
+}
+
+aside form:has([type='file']:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* invisible, but over the whole box, so a click or a dropped file works anywhere on it */
+[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+aside form button {
+  position: relative; /* above that input */
+}
+
+aside form svg {
+  width: 4.5rem;
+  fill: var(--ink);
+}
+
+aside form .pages {
+  fill: var(--accent);
+}
+
+.rays path {
+  animation: glow 1.2s infinite;
+}
+
+.rays path:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.rays path:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes glow {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rays path {
+    animation: none;
+  }
+}
+
+strong {
+  display: block;
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+aside p {
+  margin: 0;
+}
+
+aside p:empty {
+  position: absolute; /* takes no room, but a screen reader still reads it out once it fills */
+}
+
 input {
-  box-sizing: border-box;
-  max-width: 100%;
+  font: inherit;
 }
 
-.citations {
+main form {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  border: 3px solid;
+}
+
+main input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.8rem 0.875rem;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+::placeholder {
+  color: inherit;
+  opacity: 0.7;
+}
+
+main form button {
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.answer {
+  margin-top: 1.5rem;
+  font-size: 1.3125rem;
+  line-height: 1.45;
+}
+
+/* pages in one column, chapters in the other */
+.citations {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 0.875rem;
+  margin: 0 0 1rem;
   padding: 0;
   list-style: none;
 }
 
+.citations li,
 .citations button {
-  padding: 0.1rem 0.7rem;
-  border: 1px solid #8888;
-  border-radius: 1rem;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
 }
 
-.citations button:hover {
-  background: #8882;
+mark {
+  padding: 0 0.75rem;
+  background: var(--tan);
+  color: var(--brown);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 2.25rem;
 }
 
-p {
-  white-space: pre-line; /* answers and summaries can have paragraphs */
+section header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 2.25rem;
 }
 
 summary {
+  padding: 0.4rem 0;
   cursor: pointer;
 }
 
+summary b {
+  display: inline-block;
+  min-width: 4.5rem;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+main input:focus-visible {
+  outline-width: 2px;
+  outline-offset: -2px; /* makes the frame around it thicker */
+}
+
 [role='alert'] {
-  color: #d33;
+  color: var(--error);
 }

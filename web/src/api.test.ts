@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  chapterTitle,
-  citationLabel,
+  bookName,
+  chapterPages,
+  citedPages,
   describeJob,
   errorMessage,
   pdfUrl,
@@ -39,19 +40,19 @@ test('a failed request throws its message', async (t) => {
 })
 
 test('a job says what it is doing to its book', () => {
-  assert.equal(describeJob(job('queued')), 'white_nights is waiting for another job to finish...')
-  assert.equal(describeJob(job('running')), 'Reading and indexing white_nights...')
+  assert.equal(describeJob(job('queued')), 'White Nights is in the queue...')
+  assert.equal(describeJob(job('running')), 'Reading and indexing White Nights...')
   assert.equal(
     describeJob({ ...job('running'), kind: 'summarize' }),
-    'Summarizing white_nights, which can take minutes...',
+    'Summarizing White Nights, which can take minutes...',
   )
 })
 
 test('a finished job says how it went', () => {
   const result = { pages: 57, chunks: 66 }
-  assert.equal(describeJob({ ...job('done'), result }), 'white_nights is ready: 57 pages, 66 chunks')
-  assert.equal(describeJob({ ...job('done'), kind: 'summarize' }), 'white_nights is summarized')
-  assert.equal(describeJob({ ...job('failed'), error: 'no text' }), 'white_nights failed: no text')
+  assert.equal(describeJob({ ...job('done'), result }), 'White Nights is ready: 57 pages, 66 chunks')
+  assert.equal(describeJob({ ...job('done'), kind: 'summarize' }), 'White Nights is summarized')
+  assert.equal(describeJob({ ...job('failed'), error: 'no text' }), 'White Nights failed: no text')
 })
 
 test('a job is unfinished while it waits or runs', () => {
@@ -61,22 +62,26 @@ test('a job is unfinished while it waits or runs', () => {
 
 const citation: Citation = { n: 2, pages: ['27', '28'], page_index: 26, chapter: 'Second Night' }
 
-test('a citation reads as it does in the CLI', () => {
-  assert.equal(citationLabel(citation), '[2] pages 27, 28, Second Night')
-  assert.equal(citationLabel({ ...citation, pages: ['27'], chapter: null }), '[2] page 27')
+test('a citation names its pages', () => {
+  assert.equal(citedPages(citation), 'pages 27, 28')
+  assert.equal(citedPages({ ...citation, pages: ['27'] }), 'page 27')
 })
 
 test('a citation opens the PDF at its first page', () => {
   assert.equal(pdfUrl('white_nights', citation.page_index), '/api/books/white_nights/pdf#page=27&navpanes=0')
 })
 
+test('a PDF gives its book the name the API will', () => {
+  assert.equal(bookName('White Nights.pdf'), 'white_nights')
+  assert.equal(bookName('Pan_Tadeusz - ks. XII (1834).PDF'), 'pan_tadeusz_ks_xii_1834')
+})
+
 test("a book's name is escaped in its address", () => {
   assert.equal(pdfUrl('100%_c#', 0), '/api/books/100%25_c%23/pdf#page=1&navpanes=0')
 })
 
-test('a chapter is titled with its pages', () => {
+test('a chapter shows its first and last page', () => {
   const chapter = { chapter: 'Second Night', first_page: '14', last_page: '26', text: '' }
-  assert.equal(chapterTitle(chapter), 'Second Night, pages 14-26')
-  assert.equal(chapterTitle({ ...chapter, last_page: '14' }), 'Second Night, page 14')
-  assert.equal(chapterTitle({ ...chapter, chapter: null }), 'pages 14-26') // before the first chapter, or no chapters
+  assert.equal(chapterPages(chapter), '14-26')
+  assert.equal(chapterPages({ ...chapter, last_page: '14' }), '14')
 })
