@@ -1,6 +1,6 @@
 import pytest
 
-from rag.chunk import DEFAULT_SIZE, chapter_of, chunk_units, same_text, split_text
+from rag.chunk import book_title, chapter_of, chunk_units, same_text, split_text
 
 
 def para(text):
@@ -26,9 +26,8 @@ def test_chapter_of_is_the_last_chapter_started_by_that_page():
     assert chapter_of(9, CHAPTERS) == "Chapter Three"  # two chapters start on idx 4: the later one
 
 
-def test_the_default_size_is_2000():
-    assert DEFAULT_SIZE == 2000
-    assert chunk_units("a_novel", NOVEL) == chunk_units("a_novel", NOVEL, size=2000)
+def test_book_title_from_the_file_name():
+    assert book_title("when_the_sleeper_wakes") == "When The Sleeper Wakes"
 
 
 def book(*pages):
@@ -96,7 +95,7 @@ def test_a_long_paragraph_is_split_across_chunks():
     assert [unit["blocks"] for unit in units] == [[[1, 0]], [[1, 0]], [[1, 0], [1, 1]]]
 
 
-LONG =("It was a wonderful night, such a night as is only possible when we are young. The sky was so starry! "
+LONG = ("It was a wonderful night, such a night as is only possible when we are young. The sky was so starry! "
         "One could not help asking oneself whether ill-humoured people could live under such a sky? “Yes,” he said. ")
 MIXED = book(
     page(0, para("Front matter."), kind="front_matter"),

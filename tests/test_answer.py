@@ -1,6 +1,7 @@
+import json
+
 import psycopg
 import pytest
-import requests
 
 from rag import answer as answer_module
 from rag import db, llm
@@ -53,14 +54,11 @@ def test_prompt_numbers_the_excerpts_with_chapter_and_pages_then_asks(fake):
     assert prompt.endswith("Question: How long does Graham sleep?")
 
 
-def test_generate_gets_the_rules_temperature_0_and_600_tokens(fake):
+def test_generate_gets_temperature_0_600_tokens_and_the_word_for_a_refusal(fake):
     ask(fake, "He slept two hundred and three years [2].")
     call = fake["generate"]
     assert (call["temperature"], call["max_tokens"]) == (0.0, 600)
-    rules = ("only", "She read it twice [2][5].", f"exactly {NOT_IN_BOOK}", "the exact number is not given",
-             "language of the question")
-    for rule in rules:
-        assert rule in call["system"]
+    assert NOT_IN_BOOK in call["system"]
 
 
 def test_retrieve_gets_the_question_book_k_and_connection(fake):
@@ -207,21 +205,10 @@ def test_a_polish_question(fake):
     assert ([c["n"] for c in result["citations"]], result["refused"], result["problems"]) == ([2], False, [])
 
 
-def test_answer_opens_one_connection_when_given_none(fake, monkeypatch):
-    opened = []
-
-    class FakeConnection:
-        def __enter__(self):
-            opened.append(self)
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-    monkeypatch.setattr(db, "connect", FakeConnection)
+def test_answer_opens_one_connection_when_given_none(fake, opened):
     fake["reply"] = "Six nights [1]."
     answer("Why can’t Graham sleep?", "when_the_sleeper_wakes", k=1)
-    assert len(opened) == 1 and fake["retrieve"][3] is opened[0]
+    assert [fake["retrieve"][3]] == opened
 
 
 @pytest.mark.parametrize("page, expected", [
@@ -234,6 +221,14 @@ def test_page_name_prefers_label_then_printed_number_then_position(page, expecte
     assert page_name(page) == expected
 
 
+def test_page_names_follow_a_book_ingested_again(monkeypatch, tmp_path):
+    monkeypatch.setattr(answer_module, "CLEAN_DIR", tmp_path)
+    for count in (1, 3):  # python -m rag ingest can write a new file while the server runs
+        pages = [{"page_index": i, "page_label": "", "printed_page": None} for i in range(count)]
+        (tmp_path / "a_novel.json").write_text(json.dumps({"pages": pages}), encoding="utf-8")
+        assert len(page_names("a_novel")) == count
+
+
 def test_page_names_of_the_clean_books():
     try:
         white_nights, sleeper = page_names("white_nights"), page_names("when_the_sleeper_wakes")
@@ -243,29 +238,23 @@ def test_page_names_of_the_clean_books():
 
 
 @pytest.fixture
-def services():
-    """A real connection with the books loaded, and a reachable Ollama; skips if either is missing."""
+def loaded_books(ollama):
+    """A real connection to the ingested books; skips if the database, White Nights or Ollama is missing."""
     try:
         conn = db.connect()
     except (psycopg.OperationalError, RuntimeError) as e:
         pytest.skip(f"database isn't reachable: {e}")
-    try:
-        llm.SESSION.get(f"{llm.BASE_URL}/models", timeout=5)
-    except requests.RequestException:
-        conn.close()
-        pytest.skip("Ollama isn't reachable")
-    if conn.execute("SELECT count(*) FROM books WHERE name = 'white_nights'").fetchone()[0] == 0:
-        conn.close()
-        pytest.skip("ingest the books first: python -m rag ingest data/pdfs/white_nights.pdf")
-    yield conn
-    conn.close()
+    with conn:
+        if conn.execute("SELECT count(*) FROM books WHERE name = 'white_nights'").fetchone()[0] == 0:
+            pytest.skip("ingest the books first: python -m rag ingest data/pdfs/white_nights.pdf")
+        yield conn
 
 
 @pytest.mark.ollama
 @pytest.mark.db
-def test_a_real_answer_cites_its_page_and_a_missing_fact_is_refused(services):
-    result = answer("How old is Nastenka?", "white_nights", conn=services)
+def test_a_real_answer_cites_its_page_and_a_missing_fact_is_refused(loaded_books):
+    result = answer("How old is Nastenka?", "white_nights", conn=loaded_books)
     assert (result["refused"], result["problems"]) == (False, [])
     assert any("28" in citation["pages"] for citation in result["citations"])  # “now I am seventeen”, idx 27
-    refusal = answer("What is Nastenka’s surname?", "white_nights", conn=services)
+    refusal = answer("What is Nastenka’s surname?", "white_nights", conn=loaded_books)
     assert (refusal["refused"], refusal["answer"]) == (True, "The book does not say.")

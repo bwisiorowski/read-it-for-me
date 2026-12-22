@@ -3,6 +3,7 @@ import math
 import time
 
 import psycopg
+from psycopg.rows import dict_row
 
 from rag import llm
 
@@ -28,8 +29,8 @@ BOOK_SYSTEM = (  # {chapters}: a collection of 10 stories needs 10 sentences, ho
     "story in order, in about {chapters} sentences, about one for each chapter, then one sentence on how the book "
     f"ends. Make no general statements about the book's themes or meaning.\n{PERSONS}\n{OWN_WORDS}\n{RULES}"
 )
-# every limit is twice the most sentences its prompt allows, at about 40 tokens for a long narrative sentence;
-# a part's grows with its chapters and the book's with the book's, so a cut-off means the model wrote past its prompt
+# every limit is twice the most sentences its prompt allows, at about 40 tokens for a long sentence. The limits for a
+# part and for the book grow with the number of chapters, so an answer that is cut off didn't keep to its prompt
 SENTENCE_TOKENS = 40
 CHUNK_TOKENS = 2 * 3 * SENTENCE_TOKENS  # 2-3 sentences
 CHAPTER_TOKENS = 2 * 6 * SENTENCE_TOKENS  # at most 6 sentences
@@ -94,6 +95,58 @@ def embedded_text(chapter: dict, n: int, count: int) -> str:
     return f"Chapter {n} of {count}{' (the last chapter)' if n == count else ''}\n{chapter['text']}"
 
 
+def summarize_chunk(book: str, chunk: dict) -> dict:
+    where = f"chapter {chunk['chapter']!r}, page_index {chunk['first_page']}-{chunk['last_page']}"
+    text = summarize(CHUNK_SYSTEM, chunk["text"], CHUNK_TOKENS, f"chunk summary of {book}, {where}")
+    return summary("chunk", chunk["chapter"], [chunk], text)
+
+
+def summarize_chapters(book: str, chunks: list[dict], redo_chunks: bool) -> list[dict]:
+    """The summaries of a book's chunks and chapters, each chapter's right after those of its chunks.
+
+    Without redo_chunks, the chunks given are their stored summaries already and are kept.
+    """
+    began = time.perf_counter()
+    groups = [(chapter, list(group)) for chapter, group in itertools.groupby(chunks, key=lambda c: c["chapter"])]
+    summaries = []
+    for n, (chapter, group) in enumerate(groups, 1):
+        if redo_chunks:
+            group = [summarize_chunk(book, chunk) for chunk in group]
+        text = summarize(CHAPTER_SYSTEM, "\n\n".join(s["text"] for s in group), CHAPTER_TOKENS,
+                         f"chapter summary of {book}, chapter {chapter!r}")
+        summaries += [*group, summary("chapter", chapter, group, text)]
+        print(f"  [{n}/{len(groups)}] {chapter}: {len(group)} chunks, {time.perf_counter() - began:.0f} s")
+    return summaries
+
+
+def retell_book(book: str, chapters: list[dict]) -> dict:
+    """The book's summary, from retellings of its parts, which are only a step: neither stored nor embedded."""
+    parts = parts_of(chapters)
+    retellings = []
+    for n, part in enumerate(parts, 1):
+        span = f"chapters {part[0]['chapter']!r} to {part[-1]['chapter']!r}"
+        retellings.append(summarize(PART_SYSTEM, part_prompt(part), PART_TOKENS_PER_CHAPTER * len(part),
+                                    f"part summary of {book}, {span}"))
+        print(f"  part {n}/{len(parts)}: {span}")
+    max_tokens = max(BOOK_MIN_TOKENS, BOOK_TOKENS_PER_CHAPTER * len(chapters) + BOOK_ENDING_TOKENS)
+    text = summarize(BOOK_SYSTEM.format(chapters=len(chapters)), "\n\n".join(retellings), max_tokens,
+                     f"book summary of {book}")  # generate() checks that prompt and limit fit the context
+    return summary("book", None, chapters, text)
+
+
+def replace_summaries(book_id: int, summaries: list[dict], conn: psycopg.Connection) -> None:
+    """Embed the chapters' and the book's summaries, then store all of them in place of the book's old ones."""
+    *chapters, whole = [s for s in summaries if s["level"] != "chunk"]
+    texts = [embedded_text(c, n, len(chapters)) for n, c in enumerate(chapters, 1)] + [whole["text"]]
+    for s, vector in zip([*chapters, whole], llm.embed(texts)):
+        s["embedding"] = vector
+    with conn.transaction():  # every model call is done: one that failed before this kept the old summaries
+        conn.execute("DELETE FROM summaries WHERE book_id = %s", (book_id,))
+        with conn.cursor() as cur:
+            cur.executemany(INSERT, [(book_id, s["level"], s["chapter"], s["first_page"], s["last_page"], s["text"],
+                                      s.get("embedding"), s.get("chat_model") or llm.CHAT_MODEL) for s in summaries])
+
+
 def summarize_book(book: str, conn: psycopg.Connection, start: str = "chunk") -> dict:
     """Summarize a loaded book's chunks, then each chapter from its chunks' summaries, then parts of about 8 chapters
     from theirs, then the book from the parts'; store all but the parts in place of the book's old summaries, in one
@@ -102,8 +155,8 @@ def summarize_book(book: str, conn: psycopg.Connection, start: str = "chunk") ->
     start "chapter" redoes the chapters and the book from the stored chunk summaries; "book" redoes the parts and the
     book from the stored chapter summaries. Kept summaries keep the chat model that wrote them.
     """
-    # shortcut: one call per chapter, and the book from part retellings; a chapter whose chunk summaries outgrow the
-    # chat context (Second Night's 30 fit easily), or a book with dozens of parts, needs another level of grouping
+    # one call per chapter, and the book from its parts' retellings: a chapter whose chunk summaries outgrow the chat
+    # context (Second Night's 30 fit easily), or a book with dozens of parts, would need another level of grouping
     if start not in LEVELS:
         raise ValueError(f"start level {start!r}: use one of {', '.join(LEVELS)}")
     began = time.perf_counter()
@@ -112,59 +165,30 @@ def summarize_book(book: str, conn: psycopg.Connection, start: str = "chunk") ->
         raise ValueError(f"{book} isn't in the database: ingest its PDF with python -m rag ingest")
     book_id = row[0]
     if start == "chunk":
-        units = [{"chapter": chapter, "first_page": min(pages), "last_page": max(pages), "text": text}
-                 for chapter, pages, text in conn.execute(CHUNKS, (book_id,)).fetchall()]
+        chunks = [{"chapter": chapter, "first_page": min(pages), "last_page": max(pages), "text": text}
+                  for chapter, pages, text in conn.execute(CHUNKS, (book_id,)).fetchall()]
     else:
-        stored = [dict(zip(("level", "chapter", "first_page", "last_page", "text", "chat_model"), row))
-                  for row in conn.execute(BOOK_SUMMARIES, (book_id,)).fetchall()]
-        units = [s for s in stored if s["level"] == "chunk"]
-        if not units:
+        stored = conn.cursor(row_factory=dict_row).execute(BOOK_SUMMARIES, (book_id,)).fetchall()
+        chunks = [s for s in stored if s["level"] == "chunk"]
+        if not chunks:
             raise ValueError(f"{book} has no stored summaries to start from: run python -m rag summarize {book} first")
     if start == "book":
         summaries = [s for s in stored if s["level"] != "book"]
-        chapters = [s for s in summaries if s["level"] == "chapter"]
     else:
-        groups = [(chapter, list(group)) for chapter, group in itertools.groupby(units, key=lambda u: u["chapter"])]
-        summaries, chapters = [], []
-        for n, (chapter, group) in enumerate(groups, 1):
-            pieces = group if start == "chapter" else [
-                summary("chunk", chapter, [c], summarize(
-                    CHUNK_SYSTEM, c["text"], CHUNK_TOKENS,
-                    f"chunk summary of {book}, chapter {chapter!r}, page_index {c['first_page']}-{c['last_page']}"))
-                for c in group]
-            whole = summary("chapter", chapter, pieces, summarize(
-                CHAPTER_SYSTEM, "\n\n".join(p["text"] for p in pieces), CHAPTER_TOKENS,
-                f"chapter summary of {book}, chapter {chapter!r}"))
-            summaries += [*pieces, whole]
-            chapters.append(whole)
-            print(f"  [{n}/{len(groups)}] {chapter}: {len(group)} chunks, {time.perf_counter() - began:.0f} s")
-    retellings = []  # a step only: neither stored nor embedded
-    parts = parts_of(chapters)
-    for n, part in enumerate(parts, 1):
-        span = f"chapters {part[0]['chapter']!r} to {part[-1]['chapter']!r}"
-        retellings.append(summarize(PART_SYSTEM, part_prompt(part), PART_TOKENS_PER_CHAPTER * len(part),
-                                    f"part summary of {book}, {span}"))
-        print(f"  part {n}/{len(parts)}: {span}")
-    book_tokens = max(BOOK_MIN_TOKENS, BOOK_TOKENS_PER_CHAPTER * len(chapters) + BOOK_ENDING_TOKENS)
-    whole = summary("book", None, chapters, summarize(  # generate() checks that prompt and limit fit the context
-        BOOK_SYSTEM.format(chapters=len(chapters)), "\n\n".join(retellings), book_tokens, f"book summary of {book}"))
-    summaries.append(whole)
-    texts = [embedded_text(c, n, len(chapters)) for n, c in enumerate(chapters, 1)] + [whole["text"]]
-    for s, vector in zip([*chapters, whole], llm.embed(texts)):
-        s["embedding"] = vector
-    with conn.transaction():  # every model call is done: a failure above kept the old summaries
-        conn.execute("DELETE FROM summaries WHERE book_id = %s", (book_id,))
-        with conn.cursor() as cur:
-            cur.executemany(INSERT, [(book_id, s["level"], s["chapter"], s["first_page"], s["last_page"], s["text"],
-                                      s.get("embedding"), s.get("chat_model") or llm.CHAT_MODEL) for s in summaries])
-    return {"book": book, "chunks": sum(s["level"] == "chunk" for s in summaries), "chapters": len(chapters),
-            "seconds": time.perf_counter() - began}
+        summaries = summarize_chapters(book, chunks, redo_chunks=start == "chunk")
+    chapters = [s for s in summaries if s["level"] == "chapter"]
+    replace_summaries(book_id, [*summaries, retell_book(book, chapters)], conn)
+    return {"book": book, "chunks": len(chunks), "chapters": len(chapters), "seconds": time.perf_counter() - began}
+
+
+def stored_summaries(book: str, conn: psycopg.Connection) -> list[dict]:
+    """A book's stored chapter summaries in order, then the book's: {level, chapter, first_page, last_page, text}."""
+    return conn.cursor(row_factory=dict_row).execute(STORED, (book,)).fetchall()
 
 
 def stored_summary(book: str, chapter: str | None, conn: psycopg.Connection) -> dict:
-    """A book's stored summary, or one chapter's, the title matched in any case: {level, chapter, pages, text}."""
-    rows = [dict(zip(("level", "chapter", "first_page", "last_page", "text"), row))
-            for row in conn.execute(STORED, (book,)).fetchall()]
+    """A book's stored summary, or one chapter's, the title matched in any case."""
+    rows = stored_summaries(book, conn)
     if not rows:
         raise ValueError(f"{book} has no summaries: make them with python -m rag summarize {book}")
     if chapter is None:

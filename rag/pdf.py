@@ -102,4 +102,3 @@ def print_report(data: dict) -> None:
     for p in pages:
         if not same_chars(p):
             print(f"  WARNING: idx {p['page_index']}: text and lines have different characters")
-

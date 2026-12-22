@@ -78,8 +78,10 @@ def chunk_units(book: str, data: dict, size: int = DEFAULT_SIZE) -> list[dict]:
 
 
 def book_title(name: str) -> str:
-    """A title made from the file name: when_the_sleeper_wakes becomes When The Sleeper Wakes."""
-    # shortcut: the title comes from the file name, read it from the title page if a name says too little
+    """A title made from the file name: when_the_sleeper_wakes becomes When The Sleeper Wakes.
+
+    A file name that says too little would need the title from the book's title page.
+    """
     return name.replace("_", " ").title()
 
 
@@ -89,4 +91,3 @@ def same_text(data: dict, units: list[dict]) -> bool:
         return "".join("".join(text.split()) for text in texts)
     blocks = [block["text"] for page in data["pages"] if page["kind"] == "body" for block in page["blocks"]]
     return squeeze(blocks) == squeeze(unit["text"] for unit in units)
-

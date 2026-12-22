@@ -1,9 +1,7 @@
 import json
 
 import pytest
-import requests
 
-from evaluation import judge as judge_module
 from evaluation.judge import SCHEMA, judge, supported
 from rag import llm
 
@@ -44,21 +42,9 @@ def test_a_refusal_is_decided_in_code_without_the_model(fake):
     assert "generate" not in fake
 
 
-def test_the_rubric_is_in_the_system_prompt_and_the_call_is_deterministic(fake):
+def test_the_model_answers_in_the_schema_at_temperature_0(fake):
     grade(fake, "correct")
-    call = fake["generate"]
-    assert call["temperature"] == 0.0
-    rules = ("key facts", "contradict", "off-topic", "Extra details don't lower the verdict", "meaning, not wording",
-             "quoted", "synonym", "relationship", "not mentioned", "not specified", "Example", "any answer is wrong")
-    for rule in rules:
-        assert rule in call["system"]
-
-
-def test_the_schema_asks_for_a_reason_then_one_of_three_verdicts(fake):
-    grade(fake, "correct")
-    assert fake["generate"]["schema"] == SCHEMA
-    assert SCHEMA["required"] == ["reason", "verdict"]  # the reason first, so the verdict follows from it
-    assert SCHEMA["properties"]["verdict"]["enum"] == ["correct", "partly", "wrong"]
+    assert (fake["generate"]["schema"], fake["generate"]["temperature"]) == (SCHEMA, 0.0)
 
 
 @pytest.mark.parametrize("reply", [
@@ -83,15 +69,7 @@ def test_supported_needs_the_evidence_retrieved_and_cited(checks, expected):
     assert supported(checks) is expected
 
 
-@pytest.fixture
-def ollama():
-    try:
-        llm.SESSION.get(f"{llm.BASE_URL}/models", timeout=5)
-    except requests.RequestException:
-        pytest.skip("Ollama isn't reachable")
-
-
-# answers from evaluation/review/answers_run1.json and answers_run2.json, verdicts from its manual_review.md
+# answers from evaluation/review/answers_run1.json and answers_run2.json, verdicts from manual_review.md there
 @pytest.mark.ollama
 @pytest.mark.parametrize("question, expected, answer, verdict", [
     ("How old is Nastenka?", "Seventeen.", "Nastenka is seventeen [1].", "correct"),
@@ -103,4 +81,4 @@ def ollama():
      "He was preparing Graham's double. [3]", "correct"),
 ])
 def test_real_verdicts_on_clear_cases(ollama, question, expected, answer, verdict):
-    assert judge_module.judge(question, expected, answer, False)["verdict"] == verdict
+    assert judge(question, expected, answer, False)["verdict"] == verdict

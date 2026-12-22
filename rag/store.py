@@ -38,4 +38,3 @@ def load(conn: psycopg.Connection, units: list[dict], vectors: np.ndarray, model
                     for n, (unit, vector) in enumerate(rows)])
         loaded[book] = len(rows)
     return loaded
-

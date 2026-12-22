@@ -1,9 +1,12 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import psycopg
 import pytest
 
 from rag import db
-from rag.store import book_title, load
+from rag.store import load
 
 MODEL = "bge-m3-8k"
 SETTINGS = {"size": 2000}
@@ -52,10 +55,6 @@ def test_settings_need_user_password_and_database(tmp_path, no_postgres_env):
         db.settings(write_env(tmp_path, "POSTGRES_USER=rag\nPOSTGRES_DB=books\n"))
 
 
-def test_book_title_from_the_file_name():
-    assert book_title("when_the_sleeper_wakes") == "When The Sleeper Wakes"
-
-
 def test_load_refuses_vectors_that_do_not_match_the_units():
     with pytest.raises(ValueError, match="3 vectors for 2 units"):
         load(None, [unit("a", 0, [4]), unit("a", 1, [5])], vectors(3), MODEL, SETTINGS)
@@ -95,6 +94,21 @@ def test_create_schema_twice_and_its_columns(conn):
 
 
 @pytest.mark.db
+def test_two_first_connections_at_once_both_get_the_tables(conn):
+    schema = conn.execute("SELECT current_schema()").fetchone()[0]
+    conn.execute("DROP TABLE summaries, chunks, books")
+    with (psycopg.connect(**db.settings(), autocommit=True, options=f"-c search_path={schema},public") as other,
+          ThreadPoolExecutor(1) as pool):
+        with conn.transaction():
+            db.create_schema(conn)
+            second = pool.submit(db.create_schema, other)  # while the first one's tables aren't committed yet
+            waiting = "SELECT count(*) FROM pg_locks WHERE pid = %s AND NOT granted"
+            while not second.done() and not conn.execute(waiting, (other.info.backend_pid,)).fetchone()[0]:
+                time.sleep(0.01)
+        second.result(timeout=10)
+
+
+@pytest.mark.db
 def test_summaries_need_a_known_level_and_go_with_their_book(conn):
     book_id = conn.execute("INSERT INTO books (name, title, embed_model, chunk_settings) "
                            "VALUES ('a_novel', 'A Novel', 'm', '{}') RETURNING id").fetchone()[0]
@@ -109,8 +123,7 @@ def test_summaries_need_a_known_level_and_go_with_their_book(conn):
 
 @pytest.mark.db
 def test_load_writes_books_and_chunks(conn):
-    units = [unit("a_novel", 0, [4]), unit("a_novel", 1, [4, 5]),
-             unit("b_novel", 0, [7])]
+    units = [unit("a_novel", 0, [4]), unit("a_novel", 1, [4, 5]), unit("b_novel", 0, [7])]
     rows = vectors(3)
     settings = {"index": "my index", "size": 123, "anything": [1, 2]}  # stored as given
     assert load(conn, units, rows, MODEL, settings) == {"a_novel": 2, "b_novel": 1}
@@ -149,8 +162,7 @@ def test_a_failed_reload_keeps_the_old_rows(conn):
     load(conn, [unit("a_novel", 0, [4]), unit("a_novel", 1, [5])], vectors(2), MODEL, SETTINGS)
     conn.execute(SUMMARIZE)
     with pytest.raises(psycopg.Error):  # 3 dimensions don't fit vector(1024)
-        load(conn, [unit("a_novel", 0, [9]), unit("a_novel", 1, [9])], vectors(2, dim=3), MODEL,
-             {"size": 1000})
+        load(conn, [unit("a_novel", 0, [9]), unit("a_novel", 1, [9])], vectors(2, dim=3), MODEL, {"size": 1000})
     assert [row[4] for row in chunk_rows(conn)] == [[4], [5]]
     assert conn.execute("SELECT chunk_settings->>'size' FROM books").fetchone()[0] == "2000"
     assert conn.execute("SELECT text FROM summaries").fetchall() == [("a_novel",)]

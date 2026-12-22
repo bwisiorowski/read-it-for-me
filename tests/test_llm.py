@@ -163,9 +163,9 @@ def test_generate_limit_counts_the_system_message_and_max_tokens(posts):
     assert posts == []
 
 
-def test_generate_accepts_the_longest_prompt_and_the_stage_5_budget(posts):
+def test_generate_accepts_the_longest_prompt_and_6500_tokens_of_prose(posts):
     assert llm.generate("x" * LONGEST_PROMPT) == "Blue"
-    assert LONGEST_PROMPT >= 27300  # 6500 tokens of book prose, at 4.2 characters per token
+    assert LONGEST_PROMPT >= 27300  # 6500 tokens, at 4.2 characters each
 
 
 def test_generate_sees_a_cut_in_usage(monkeypatch):
@@ -206,7 +206,7 @@ def test_error_when_ollama_is_not_reachable(monkeypatch, call):
 @pytest.mark.parametrize("model, command", [
     ("llama3", "run: ollama pull llama3"),
     ("qwen2.5:14b", "run: ollama pull qwen2.5:14b"),
-    ("bge-m3-8k","run: ollama create bge-m3-8k -f ollama/bge-m3-8k.Modelfile"),  # our variants are built, not pulled
+    ("bge-m3-8k", "run: ollama create bge-m3-8k -f ollama/bge-m3-8k.Modelfile"),  # our variants are built, not pulled
 ])
 def test_error_when_the_model_is_missing(monkeypatch, call, setting, model, command):
     monkeypatch.setattr(llm, setting, model)
@@ -243,15 +243,6 @@ def test_settings_come_from_env_vars_with_defaults(monkeypatch, env, expected):
             assert (llm.BASE_URL, llm.EMBED_MODEL, llm.CHAT_MODEL, llm.TIMEOUT) == expected
     finally:
         importlib.reload(llm)
-
-
-@pytest.fixture
-def ollama():
-    """Skip the test if Ollama isn't reachable."""
-    try:
-        llm.SESSION.get(f"{llm.BASE_URL}/models", timeout=5)
-    except requests.RequestException:
-        pytest.skip("Ollama isn't reachable")
 
 
 @pytest.mark.ollama

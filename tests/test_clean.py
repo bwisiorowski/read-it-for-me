@@ -45,7 +45,7 @@ def numbered(i, k, top=False):
 
 
 def test_white_nights_layout():
-    # bookmarks point at the blank page before each chapter; "Top" is the title page (notes 7-9)
+    # bookmarks point at the blank page before each chapter; "Top" is the title page
     data = {"toc": [[1, "Top", 1], [1, "First Night", 4], [1, "Second Night", 6]], "pages": [
         page(0, line("White Nights"), line("Fyodor Dostoyevsky")),
         page(1),
@@ -211,7 +211,7 @@ def test_gutenberg_markers_without_bookmarks():
 
 
 def test_book_stats_finds_margin_and_gap():
-    # two paragraphs with indented first lines, plus a smaller letter line that must not disturb them (note 14)
+    # two paragraphs with indented first lines, plus a smaller letter line that must not disturb them
     xs = [64.8, 36.0, 36.0, 64.8, 36.0, 36.0]
     ys = [40.2, 61.8, 83.4, 112.2, 133.8, 155.4]
     lines = [line(BODY, x0=x, y0=y) for x, y in zip(xs, ys)]
@@ -227,7 +227,7 @@ def test_book_stats_finds_right_edge_and_share_of_full_lines():
 
 
 def test_reading_order_puts_heading_and_drop_cap_first():
-    # idx 4 as extracted: drop cap, body, heading last (note 14)
+    # idx 4 as extracted: drop cap, body, heading last
     lines = [line("I", y0=89.6, size=72.0), line("t was a wonderful night", x0=65.5, y0=91.4),
              line("FIRST NIGHT", x0=241.6, y0=46.0, bold=True)]
     assert [l["text"] for l in reading_order(lines)] == ["FIRST NIGHT", "I", "t was a wonderful night"]

@@ -1,5 +1,6 @@
 import queue
 import re
+import tempfile
 import threading
 import traceback
 import uuid
@@ -11,11 +12,11 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, StringConstraints
 
-from rag import db, retrieval
+from rag import db
 from rag.answer import answer, page_names
 from rag.ingest import ingest
 from rag.llm import LLMError
-from rag.summarize import STORED, summarize_book
+from rag.summarize import stored_summaries, summarize_book
 
 PDF_DIR = Path(__file__).resolve().parents[1] / "data" / "pdfs"
 MAX_PDF_BYTES = 50 * 2**20  # the test books are under 1 MB
@@ -24,7 +25,7 @@ SELECT name, title, (SELECT count(*) FROM chunks c WHERE c.book_id = b.id),
     EXISTS (SELECT 1 FROM summaries s WHERE s.book_id = b.id AND s.level = 'book')
 FROM books b ORDER BY title
 """
-JOBS = {}  # id -> job; shortcut: a restart forgets them, keep them in the database if that starts to matter
+JOBS = {}  # id -> job; a restart forgets them: keep them in the database if that starts to matter
 JOBS_LOCK = threading.Lock()
 QUEUE = queue.Queue()
 
@@ -90,6 +91,12 @@ def connection():
         yield conn
 
 
+def not_from_another_site(request: Request) -> None:
+    """Refuse a form that another website's page sends here through the browser: localhost doesn't stop those."""
+    if request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):  # set by the browser, not the page
+        raise HTTPException(403, "a page of another website can't upload books")
+
+
 def has_book(book: str, conn: psycopg.Connection) -> bool:
     return conn.execute("SELECT 1 FROM books WHERE name = %s", (book,)).fetchone() is not None
 
@@ -139,13 +146,16 @@ def summarize_job(book: str, start: str) -> dict:
 
 
 def ingest_job(book: str, pdf: bytes) -> dict:
-    path = PDF_DIR / f"{book}.pdf"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(pdf)
-    with db.connect() as conn:
+    """Ingest the PDF from a temporary folder and save it last, so a failed job leaves the book as it was."""
+    saved = PDF_DIR / f"{book}.pdf"
+    if saved.exists():
+        saved.open("ab").close()  # fails now, not after the ingest, if another program has the old PDF open
+    with tempfile.TemporaryDirectory() as folder, db.connect() as conn:
+        path = Path(folder) / saved.name  # ingest names the book after its file
+        path.write_bytes(pdf)
         result = ingest(path, conn)
-    page_names.cache_clear()  # a book ingested again has new page names and chunks
-    retrieval.KEYWORD_INDEXES.clear()
+    PDF_DIR.mkdir(parents=True, exist_ok=True)
+    saved.write_bytes(pdf)
     return result
 
 
@@ -155,7 +165,7 @@ def books(conn: psycopg.Connection = Depends(connection)) -> list[Book]:
             for name, title, chunks, summarized in conn.execute(BOOKS)]
 
 
-@app.post("/api/books", status_code=202)
+@app.post("/api/books", status_code=202, dependencies=[Depends(not_from_another_site)])
 def upload(file: UploadFile, replace: Annotated[bool, Form()] = False,
            conn: psycopg.Connection = Depends(connection)) -> Job:
     book = book_name(file.filename or "")
@@ -174,13 +184,13 @@ def upload(file: UploadFile, replace: Annotated[bool, Form()] = False,
 
 @app.get("/api/books/{book}/summaries")
 def summaries(book: str, conn: psycopg.Connection = Depends(connection)) -> Summaries:
-    rows = conn.execute(STORED, (book,)).fetchall()
-    if not rows:
+    stored = stored_summaries(book, conn)
+    if not stored:
         require_book(book, conn)
         raise HTTPException(404, f"{book} has no summaries yet")
     names = page_names(book)
-    *chapters, whole = [Summary(chapter=chapter, first_page=names[first], last_page=names[last], text=text)
-                        for _, chapter, first, last, text in rows]  # the book's summary is stored last
+    *chapters, whole = [Summary(chapter=s["chapter"], first_page=names[s["first_page"]],
+                                last_page=names[s["last_page"]], text=s["text"]) for s in stored]
     return Summaries(book=whole, chapters=chapters)
 
 

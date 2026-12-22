@@ -9,7 +9,7 @@ EMBED_MODEL = os.environ.get("EMBED_MODEL", "bge-m3-8k")  # our variants of bge-
 CHAT_MODEL = os.environ.get("CHAT_MODEL", "qwen2.5-14b-8k")
 TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "120"))  # seconds per request
 BATCH_SIZE = 32  # texts per embeddings request
-# shortcut: this fits bge-m3-8k, which cuts at 8192 tokens, lower it for a plain bge-m3, which cuts at 2048
+# this fits bge-m3-8k, which cuts at 8192 tokens; a plain bge-m3 cuts at 2048 and needs a lower limit
 MAX_EMBED_CHARS = 12000  # the densest text measured has 1.63 characters per token, book prose 3.6
 CHAT_CONTEXT = 8192  # must equal num_ctx in ollama/qwen2.5-14b-8k.Modelfile
 CUT_TOKENS = CHAT_CONTEXT // 2 + 2  # what usage.prompt_tokens says after Ollama cuts a prompt, whatever its real size

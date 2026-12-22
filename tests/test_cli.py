@@ -45,7 +45,7 @@ def test_an_incomplete_command_line_fails(argv):
     assert error.value.code == 2
 
 
-def test_ask_prints_what_rag_ask_printed(monkeypatch, capsys):
+def test_ask_prints_the_answer_its_sources_and_the_seconds(monkeypatch, capsys):
     result = {"answer": "Nastenka is seventeen [1].", "refused": False, "problems": [],
               "citations": [{"n": 1, "pages": ["27", "28"], "chapter": "Second Night"}],
               "timing": {"retrieve": 0.031, "generate": 0.3, "total": 0.331}}
@@ -98,20 +98,6 @@ def test_summary_takes_a_book_and_maybe_a_chapter():
     assert error.value.code == 2
 
 
-class FakeConnection:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-@pytest.fixture
-def no_database(monkeypatch):
-    monkeypatch.setattr(cli.db, "connect", FakeConnection)
-    monkeypatch.setattr(cli, "page_names", lambda book: {i: str(i + 1) for i in range(60)})
-
-
 @pytest.mark.parametrize("argv, stored, heading", [
     (["--chapter", "first night"], {"level": "chapter", "chapter": "First Night", "first_page": 4, "last_page": 15},
      "Summary of First Night, pages 5-16"),
@@ -119,8 +105,9 @@ def no_database(monkeypatch):
     (["--chapter", "Morning"], {"level": "chapter", "chapter": "Morning", "first_page": 55, "last_page": 55},
      "Summary of Morning, page 56"),
 ])
-def test_summary_prints_the_stored_summary_with_its_pages(no_database, monkeypatch, capsys, argv, stored, heading):
+def test_summary_prints_the_stored_summary_with_its_pages(opened, monkeypatch, capsys, argv, stored, heading):
     asked = []
+    monkeypatch.setattr(cli, "page_names", lambda book: {i: str(i + 1) for i in range(60)})
     monkeypatch.setattr(cli, "stored_summary", lambda book, chapter, conn: asked.append((book, chapter)) or {
         **stored, "text": "The narrator meets Nastenka."})
     cli.main(["summary", "--book", "white_nights", *argv])
@@ -134,7 +121,7 @@ def test_summary_prints_the_stored_summary_with_its_pages(no_database, monkeypat
      "white_nights: 4 chapters and the book summarized again from the stored chunk summaries in 312 s"),
     (["--from", "book"], "book", "white_nights: the book summarized again from the stored chapter summaries in 312 s"),
 ])
-def test_summarize_makes_the_summaries_and_says_so(no_database, monkeypatch, capsys, argv, start, said):
+def test_summarize_makes_the_summaries_and_says_so(opened, monkeypatch, capsys, argv, start, said):
     starts = []
     monkeypatch.setattr(cli, "summarize_book", lambda book, conn, start: starts.append(start) or {
         "book": book, "chunks": 66, "chapters": 4, "seconds": 312.4})

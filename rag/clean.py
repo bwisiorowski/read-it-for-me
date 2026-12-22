@@ -68,9 +68,9 @@ def find_furniture(pages: list[dict]) -> tuple[int | None, set[str]]:
         offsets.update({printed_number(line) - p["page_index"] for line in edge if printed_number(line) is not None})
         texts.update({norm(line["text"]) for line in edge})
     need = max(MIN_FURNITURE_PAGES, MIN_FURNITURE_SHARE * sum(bool(p["lines"]) for p in pages))
-    # shortcut: one k per book, so numbers after unnumbered plates stay, use one k per stretch if a book has those
+    # one k per book, so numbers after unnumbered plates stay: a book with those would need one k per stretch
     k, count = offsets.most_common(1)[0] if offsets else (None, 0)
-    # shortcut: chapter-title headers repeat too rarely and stay, lower the share if a book has them
+    # chapter-title headers repeat too rarely and stay: a book with those would need a lower share
     return (k if count >= need else None), {text for text, n in texts.items() if n >= need}
 
 
@@ -112,7 +112,7 @@ def gutenberg_range(pages: list[dict]) -> tuple[int, int]:
             if marker and marker[1].upper() == "START":
                 start = p["page_index"]
             elif marker:
-                # shortcut: lines below the marker stay on a page with text above it, cut them if a book does that
+                # lines below the marker stay on a page with text above it: a book with those would need them cut
                 end = p["page_index"] if n else p["page_index"] - 1
     return start, end
 
@@ -255,7 +255,7 @@ def clean_page(page: dict, stats: dict) -> list[dict]:
 
 def split_paragraphs(lines: list[dict], stats: dict) -> list[list[dict]]:
     """Group one page's cleaned lines, in reading order: a bigger gap or a change of tag or size starts a paragraph."""
-    # shortcut: paragraphs inside a small-font letter stay together (idx 34), use a line gap per size if a book needs it
+    # paragraphs inside a small-font letter stay together, as on page 35 of White Nights: its line gap is smaller
     limit = PARAGRAPH_GAP * stats["line_gap"]
     paragraphs = []
     for line in lines:
@@ -358,4 +358,3 @@ def print_summary(raw: dict, clean: dict) -> None:
     for p, page in zip(data["pages"], clean["pages"]):
         if chars("".join(block["text"] for block in page["blocks"]) + "".join(page["removed"])) != chars(p["text"]):
             print(f"  WARNING: idx {p['page_index']}: cleaning changed the characters")
-

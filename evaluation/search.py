@@ -98,5 +98,5 @@ if __name__ == "__main__":
         main(args.mode)
     except psycopg.OperationalError as e:
         sys.exit(db.not_reachable(e))
-    except (ValueError, OSError, RuntimeError, llm.LLMError) as e:  # a book embedded otherwise, Ollama down, no .env
+    except (ValueError, OSError, RuntimeError) as e:  # a book embedded otherwise, Ollama down, no .env
         sys.exit(str(e))

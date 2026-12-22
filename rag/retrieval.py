@@ -6,7 +6,7 @@ from rag.keyword import BM25
 MODES = ("vector", "keyword", "hybrid")
 FUSION_DEPTH = 50  # how far down each ranking hybrid looks
 RRF_K = 60  # reciprocal rank fusion's usual constant
-S_SUMMARIES = 2  # use_summaries: chapter or book summaries added after the k chunks
+MAX_SUMMARIES = 2  # use_summaries: chapter or book summaries added after the k chunks
 BOOK = "SELECT id, embed_model FROM books WHERE name = %s"
 NEAREST = """
 SELECT chunk_index, text, pages, chapter, -(embedding <#> %(query)s) AS score
@@ -20,11 +20,9 @@ FROM summaries WHERE book_id = %(book_id)s AND embedding IS NOT NULL
 ORDER BY embedding <#> %(query)s, id
 LIMIT %(k)s
 """  # chapter and book summaries: chunk summaries have no embedding
-CHUNK_COUNT = "SELECT count(*) FROM chunks WHERE book_id = %s"
+NEWEST_CHUNK = "SELECT max(id) FROM chunks WHERE book_id = %s"  # a book ingested again gets new chunk ids
 CHUNK_TEXTS = "SELECT chunk_index, text, pages, chapter FROM chunks WHERE book_id = %s ORDER BY chunk_index"
-# shortcut: a book re-ingested with the same number of chunks keeps its old index in a running process, key on the
-# texts' hash if books get re-ingested while a server runs
-KEYWORD_INDEXES = {}  # (book id, chunk count) -> (the book's chunk rows, BM25 over their texts)
+KEYWORD_INDEXES = {}  # book id -> (its newest chunk's id, its chunk rows, BM25 over their texts)
 
 
 def fuse(rankings: list[list[int]]) -> list[tuple[int, float]]:
@@ -40,12 +38,12 @@ def fuse(rankings: list[list[int]]) -> list[tuple[int, float]]:
 
 
 def keyword_index(conn: psycopg.Connection, book_id: int) -> tuple[list[tuple], BM25]:
-    """The book's chunk rows and a BM25 index over their texts, built once per book and chunk count."""
-    key = (book_id, conn.execute(CHUNK_COUNT, (book_id,)).fetchone()[0])
-    if key not in KEYWORD_INDEXES:
+    """The book's chunk rows and a BM25 index over their texts, built once until the book is ingested again."""
+    newest = conn.execute(NEWEST_CHUNK, (book_id,)).fetchone()[0]
+    if book_id not in KEYWORD_INDEXES or KEYWORD_INDEXES[book_id][0] != newest:
         rows = conn.execute(CHUNK_TEXTS, (book_id,)).fetchall()
-        KEYWORD_INDEXES[key] = (rows, BM25([text for _, text, _, _ in rows]))
-    return KEYWORD_INDEXES[key]
+        KEYWORD_INDEXES[book_id] = (newest, rows, BM25([text for _, text, _, _ in rows]))
+    return KEYWORD_INDEXES[book_id][1:]
 
 
 def keyword_ranking(conn: psycopg.Connection, book_id: int, question: str, k: int) -> list[tuple[tuple, float]]:
@@ -73,7 +71,7 @@ def retrieve(question: str, book: str, k: int, conn: psycopg.Connection | None =
     vector: highest inner product with the question's embedding, exact search, no ANN index. keyword: highest BM25
     score over the chunk texts. hybrid: reciprocal rank fusion of the vector and keyword top 50. Each chunk is
     {"text", "pages", "chapter", "score"}, with the mode's own score. Opens a connection unless given one.
-    use_summaries returns the same k chunks, then up to S_SUMMARIES of the book's chapter and book summaries that
+    use_summaries returns the same k chunks, then up to MAX_SUMMARIES of the book's chapter and book summaries that
     best match the question by vector score; a summary comes with its level as "summary" and all the pages it covers.
     """
     if mode not in MODES:
@@ -98,7 +96,7 @@ def retrieve(question: str, book: str, k: int, conn: psycopg.Connection | None =
     if mode == "vector":
         results = [as_result(chunk, chunk[4]) for chunk in nearest]
         if use_summaries:  # added after the k chunks, never in place of one
-            params = {"query": query, "book_id": book_id, "k": S_SUMMARIES}
+            params = {"query": query, "book_id": book_id, "k": MAX_SUMMARIES}
             results += [summary_result(*row) for row in conn.execute(NEAREST_SUMMARIES, params).fetchall()]
         return results
     keyword = [chunk for chunk, _ in keyword_ranking(conn, book_id, question, FUSION_DEPTH)]

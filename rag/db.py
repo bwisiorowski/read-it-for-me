@@ -7,6 +7,7 @@ from pgvector.psycopg import register_vector
 ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 REQUIRED = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
 SCHEMA = """
+SELECT pg_advisory_xact_lock(1);        -- one at a time: two first connections would both create the tables
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS books (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

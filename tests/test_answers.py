@@ -7,7 +7,7 @@ import pytest
 
 from evaluation import answers
 from evaluation.answers import build_parser, changed_questions, git_state, good, grade, run, scoreboard, summarize
-from rag import db, llm, store
+from rag import llm, store
 
 QUESTION = {"book": "when_the_sleeper_wakes", "type": "when", "question": "How long does Graham sleep?", "answer": "",
             "pages": [33], "evidence": ["Two hundred and three"]}
@@ -89,7 +89,7 @@ GIT = {"commit": "abc123", "uncommitted_changes": True}
 
 
 @pytest.fixture
-def fakes(monkeypatch, tmp_path):
+def fakes(monkeypatch, tmp_path, opened):
     """answer() and judge() faked per question, no database or git, questions and results in tmp_path."""
     calls = {"answer": [], "judge": []}
 
@@ -107,14 +107,6 @@ def fakes(monkeypatch, tmp_path):
         calls["judge"].append((text, expected, model_answer, refused))
         return {"verdict": VERDICTS[text], "reason": f"reason for {text}"}
 
-    class FakeConnection:
-        def __enter__(self):
-            calls["conn"] = self
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
     questions_path = tmp_path / "questions.json"
     questions_path.write_text(json.dumps(QUESTIONS), encoding="utf-8")
     monkeypatch.setattr(answers, "QUESTIONS_PATH", questions_path)
@@ -123,7 +115,6 @@ def fakes(monkeypatch, tmp_path):
     monkeypatch.setattr(answers, "judge", fake_judge)
     monkeypatch.setattr(answers, "git_state", lambda: GIT)
     monkeypatch.setattr(answers, "book_settings", lambda conn: CHUNKS)
-    monkeypatch.setattr(db, "connect", FakeConnection)
     return calls
 
 
@@ -131,10 +122,10 @@ def saved(tmp_path, label):
     return json.loads((tmp_path / "results" / f"{label}.json").read_text(encoding="utf-8"))
 
 
-def test_every_question_is_answered_graded_and_judged(fakes, tmp_path):
+def test_every_question_is_answered_graded_and_judged(fakes, opened, tmp_path):
     run("base", k=5)
     assert [(text, k) for text, _, k, _ in fakes["answer"]] == [(q["question"], 5) for q in QUESTIONS]
-    assert all(conn is fakes["conn"] for *_, conn in fakes["answer"])  # one connection
+    assert [conn for *_, conn in fakes["answer"]] == opened * len(QUESTIONS)  # one connection for all of them
     assert fakes["judge"][0] == ("good", "expected for good", "answer to good [1]", False)
     rows = saved(tmp_path, "base")["rows"]
     assert [row.get("good") for row in rows] == [True, False, False, True, False, None]
@@ -269,15 +260,15 @@ def test_compare_lists_exactly_the_changed_questions():
     assert changed[2]["changes"] == {"verdict": ("refused", "wrong"), "refused": (True, False)}
 
 
-def test_compare_prints_both_summaries_and_shortened_answers(tmp_path, monkeypatch, capsys):
+def test_compare_prints_both_summaries_and_shortened_answers(opened, tmp_path, monkeypatch, capsys):
     long_answer = "word " * 40
     a = results("base", row_of("q", "wrong", False, False, False, answer=long_answer))
     b = results("k5", row_of("q", "correct", True, True, False, answer="short"))
     monkeypatch.setattr(answers, "RESULTS_DIR", tmp_path)
     for data in (a, b):
         (tmp_path / f"{data['label']}.json").write_text(json.dumps(data), encoding="utf-8")
-    monkeypatch.setattr(db, "connect", lambda: pytest.fail("compare must not touch the database"))
     answers.main(["--compare", "base", "k5"])
+    assert opened == []  # no database needed
     out = capsys.readouterr().out
     assert re.search(r"good:\s+0\s+1", out)
     assert " ".join(long_answer.split())[:100] in out and " ".join(long_answer.split())[:101] not in out

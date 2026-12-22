@@ -3,9 +3,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import requests
 
-from rag import chunk, clean, db, ingest as ingest_module, llm, pdf, store
+from rag import chunk, clean, ingest as ingest_module, llm, pdf, store
 from rag.ingest import ingest
 
 WHITE_NIGHTS_PDF = Path(__file__).resolve().parents[1] / "data" / "pdfs" / "white_nights.pdf"
@@ -79,6 +78,17 @@ def test_chunks_that_lose_text_stop_the_ingest_before_embedding(calls, a_pdf, mo
     assert "embed" not in dict(calls) and "load" not in dict(calls)
 
 
+@pytest.mark.parametrize("module, step", [(llm, "embed"), (store, "load")])
+def test_a_failed_ingest_writes_no_files(calls, a_pdf, monkeypatch, tmp_path, module, step):
+    def fail(*args):
+        raise llm.LLMError("Ollama not reachable")
+
+    monkeypatch.setattr(module, step, fail)
+    with pytest.raises(llm.LLMError):
+        ingest(a_pdf, CONN)
+    assert list(tmp_path.rglob("*.json")) == []  # a book ingested before keeps the files that match its chunks
+
+
 def test_returns_book_pages_chunks_and_seconds(calls, a_pdf):
     result = ingest(a_pdf, CONN)
     assert {key: result[key] for key in ("book", "pages", "chunks")} == {"book": "a_novel", "pages": 2, "chunks": 1}
@@ -91,28 +101,9 @@ def test_a_missing_pdf_raises_before_any_work(calls, tmp_path):
     assert calls == []
 
 
-def test_opens_one_connection_when_given_none(calls, a_pdf, monkeypatch):
-    opened = []
-
-    class FakeConnection:
-        def __enter__(self):
-            opened.append(self)
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-    monkeypatch.setattr(db, "connect", FakeConnection)
+def test_opens_one_connection_when_given_none(calls, opened, a_pdf):
     ingest(a_pdf)
-    assert len(opened) == 1 and dict(calls)["load"][0] is opened[0]
-
-
-@pytest.fixture
-def ollama():
-    try:
-        llm.SESSION.get(f"{llm.BASE_URL}/models", timeout=5)
-    except requests.RequestException:
-        pytest.skip("Ollama isn't reachable")
+    assert [dict(calls)["load"][0]] == opened
 
 
 @pytest.mark.db

@@ -8,7 +8,7 @@ QUOTES = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "
 ELLIPSIS = re.compile(r"…|\.(?:\s*\.){2,}")  # …, ... and . . . .
 HYPHEN = re.compile(r"(?<=[^\W\d_])-(?=[^\W\d_])")  # between letters only: to-morrow, not 1914-1918 or a dash
 TOKEN = re.compile(r"[^\W_]+")  # letters, accented ones too, and digits
-# shortcut: English only, add a Polish list when Polish books are loaded
+# English only: Polish books will need their own list
 STOP_WORDS = frozenset("""
 a an and are as at be been but by did do does for from had has have he her him his how i if in into is it its
 me my of on or s she so t that the their them then there they this to was we were what when where which who whom

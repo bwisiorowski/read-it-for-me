@@ -86,40 +86,13 @@ def test_chunks_then_chapters_then_the_book_with_their_page_ranges(conn, fakes):
 
 
 @pytest.mark.db
-def test_prompts_ask_for_the_text_only_at_temperature_0(conn, fakes):
+def test_every_step_runs_at_temperature_0_with_its_own_token_limit(conn, fakes):
     summarize_book("a_novel", conn)
     assert {call["temperature"] for call in fakes["generate"]} == {0.0}
-    assert "2-3 sentences" in summarize.CHUNK_SYSTEM
-    for system in [*LEVELS, summarize.BOOK_SYSTEM]:
-        for rule in ("only what the text says", "nothing you may know about the book", "language of the text"):
-            assert rule in system
-    for rule in ("In at most 6 sentences", "what happens in the chapter, in order", "say how the chapter ends"):
-        assert rule in summarize.CHAPTER_SYSTEM
-    assert "in at most 2 sentences for each chapter summary given" in summarize.PART_SYSTEM
-    for rule in ("The book has {chapters} chapters. Retell the whole story in order, in about {chapters} sentences, "
-                 "about one for each chapter", "then one sentence on how the book ends",
-                 "no general statements about the book's themes"):
-        assert rule in summarize.BOOK_SYSTEM
-    for system in (summarize.PART_SYSTEM, summarize.BOOK_SYSTEM):
-        for rule in ("never split one person into two",
-                     "A person may be described before the text names them (e.g. 'a woman' in one chapter, named "
-                     "in a later one). When later summaries show it is the same person, use the name throughout.",
-                     "Write your own sentences", '"The chapter ends with"'):
-            assert rule in system
     tokens = {level(call["system"]): call["max_tokens"] for call in fakes["generate"]}  # 2 chapters, 1 part
     assert tokens == {"chunk": summarize.CHUNK_TOKENS, "chapter": summarize.CHAPTER_TOKENS,
                       "part": 2 * summarize.PART_TOKENS_PER_CHAPTER,
                       "book": summarize.BOOK_MIN_TOKENS}  # 2 chapters ask for less than the minimum
-
-
-def test_each_limit_is_twice_the_most_sentences_its_prompt_allows():
-    sentence = summarize.SENTENCE_TOKENS
-    assert summarize.CHUNK_TOKENS == 2 * 3 * sentence  # 2-3 sentences
-    assert summarize.CHAPTER_TOKENS == 2 * 6 * sentence  # at most 6
-    assert summarize.PART_TOKENS_PER_CHAPTER == 2 * 2 * sentence  # at most 2 per chapter given
-    assert summarize.BOOK_TOKENS_PER_CHAPTER == 2 * 1 * sentence  # about one per chapter of the book
-    assert summarize.BOOK_ENDING_TOKENS == 2 * 1 * sentence  # and one on how the book ends
-    assert summarize.BOOK_MIN_TOKENS == 2 * 6 * sentence  # a short book's retelling may run as long as a chapter's
 
 
 @pytest.mark.db

@@ -1,4 +1,3 @@
-import functools
 import json
 import mimetypes
 import threading
@@ -14,7 +13,7 @@ from fastapi.testclient import TestClient
 import api.__main__ as server
 from api import main as main_module
 from api.main import app, book_name, connection
-from rag import db, retrieval
+from rag import db
 from rag.llm import LLMError
 from rag.store import load
 
@@ -231,25 +230,25 @@ def test_a_book_is_named_after_its_file(filename, book):
 
 @pytest.fixture
 def ingesting(monkeypatch, tmp_path):
-    """No jobs yet, PDFs saved to tmp_path, ingest faked, and the caches a new ingest makes stale filled."""
-    fake = {"calls": [], "names": functools.cache(lambda book: NAMES)}
+    """No jobs yet, PDFs saved to tmp_path, and ingest faked: it returns or raises the outcome."""
+    fake = {"calls": [], "outcome": {"book": "a_novel", "pages": 2, "chunks": 1, "seconds": 0.5}}
 
     def ingest(path, conn):
-        fake["calls"].append((path, path.read_bytes(), conn))
-        return {"book": path.stem, "pages": 2, "chunks": 1, "seconds": 0.5}
+        fake["calls"].append((path.name, path.read_bytes(), conn))
+        if isinstance(fake["outcome"], Exception):
+            raise fake["outcome"]
+        return fake["outcome"]
 
     monkeypatch.setattr(main_module, "JOBS", {})
     monkeypatch.setattr(main_module, "PDF_DIR", tmp_path)
     monkeypatch.setattr(main_module, "ingest", ingest)
-    monkeypatch.setattr(main_module, "page_names", fake["names"])
-    monkeypatch.setattr(retrieval, "KEYWORD_INDEXES", {(1, 2): "a_novel's old index"})
     monkeypatch.setattr(db, "connect", lambda: nullcontext("conn"))
-    fake["names"]("a_novel")
     return fake
 
 
-def upload(client, filename, content, **data):
-    return client.post("/api/books", files={"file": (filename, content, "application/pdf")}, data=data)
+def upload(client, filename, content, headers=None, **data):
+    return client.post("/api/books", files={"file": (filename, content, "application/pdf")}, data=data,
+                       headers=headers)
 
 
 @pytest.mark.db
@@ -258,11 +257,9 @@ def test_an_upload_is_saved_to_data_pdfs_and_ingested_as_a_job(client, ingesting
     job = response.json()
     assert (response.status_code, job["book"], job["kind"], job["status"]) == (
         202, "when_the_sleeper_wakes", "ingest", "queued")
-    assert finished(client, job)["result"] == {"book": "when_the_sleeper_wakes", "pages": 2, "chunks": 1,
-                                               "seconds": 0.5}
-    assert ingesting["calls"] == [(tmp_path / "when_the_sleeper_wakes.pdf", b"%PDF-1.7 a sleeper", "conn")]
-    assert ingesting["names"].cache_info().currsize == 0  # no old page names or keyword index left behind
-    assert retrieval.KEYWORD_INDEXES == {}
+    assert finished(client, job)["result"] == ingesting["outcome"]
+    assert ingesting["calls"] == [("when_the_sleeper_wakes.pdf", b"%PDF-1.7 a sleeper", "conn")]
+    assert (tmp_path / "when_the_sleeper_wakes.pdf").read_bytes() == b"%PDF-1.7 a sleeper"
 
 
 @pytest.mark.db
@@ -280,11 +277,45 @@ def test_an_upload_is_checked_before_anything_is_saved(client, ingesting, monkey
     assert (ingesting["calls"], list(tmp_path.iterdir())) == ([], [])
 
 
+@pytest.fixture
+def old_pdf(tmp_path):
+    path = tmp_path / "a_novel.pdf"
+    path.write_bytes(b"%PDF-1.7 first edition")
+    return path
+
+
 @pytest.mark.db
-def test_replace_ingests_a_book_again(client, ingesting):
+def test_replace_ingests_a_book_again(client, ingesting, old_pdf):
     response = upload(client, "a_novel.pdf", b"%PDF-1.7 second edition", replace="true")
     assert response.status_code == 202
     assert finished(client, response.json())["status"] == "done"
+    assert old_pdf.read_bytes() == b"%PDF-1.7 second edition"
+
+
+@pytest.mark.db
+def test_a_failed_replace_keeps_the_old_pdf(client, ingesting, old_pdf):
+    ingesting["outcome"] = LLMError("Ollama not reachable")
+    job = finished(client, upload(client, "a_novel.pdf", b"%PDF-1.7 second edition", replace="true").json())
+    assert (job["status"], job["error"]) == ("failed", "Ollama not reachable")
+    assert old_pdf.read_bytes() == b"%PDF-1.7 first edition"
+
+
+@pytest.mark.db
+def test_a_pdf_that_cant_be_written_stops_a_replace_before_the_ingest(client, ingesting, tmp_path):
+    (tmp_path / "a_novel.pdf").mkdir()  # can't be written either, like a PDF that another program has open
+    job = finished(client, upload(client, "a_novel.pdf", b"%PDF-1.7 second edition", replace="true").json())
+    assert (job["status"], ingesting["calls"]) == ("failed", [])
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("site, status", [("cross-site", 403), ("same-site", 403), ("same-origin", 202)])
+def test_other_websites_cant_upload_through_the_browser(client, ingesting, site, status):
+    response = upload(client, "c_novel.pdf", b"%PDF-1.7", headers={"Sec-Fetch-Site": site})
+    assert response.status_code == status
+    if status == 202:
+        finished(client, response.json())
+    else:
+        assert ingesting["calls"] == []
 
 
 def test_a_database_that_is_down_answers_503(monkeypatch):

@@ -1,4 +1,3 @@
-import functools
 import json
 import re
 import time
@@ -14,7 +13,7 @@ CLEAN_DIR = Path(__file__).resolve().parents[1] / "data" / "clean"
 DEFAULT_K = 8  # excerpts per question
 NOT_IN_BOOK = "NOT_IN_BOOK"
 REFUSALS = {"en": "The book does not say.", "pl": "Książka o tym nie mówi."}
-POLISH_LETTERS = re.compile(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]")  # shortcut: a Polish question without them gets English
+POLISH_LETTERS = re.compile(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]")  # a Polish question without them gets the English refusal
 SYSTEM = (
     "You answer questions about a book using only the numbered excerpts from it that you are given.\n"
     "After every sentence, put the number of the excerpt it comes from in square brackets, like this: "
@@ -26,7 +25,7 @@ SYSTEM = (
 )
 CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [2] or [1, 3]
 CITED_AFTER_STOP = re.compile(r"([.?!…][”’\"')]*)((?:\s*\[\d+(?:\s*,\s*\d+)*\])+)")  # long. [2] -> long [2].
-TITLE = re.compile(r"\b(?:Mr|Mrs|Dr|St|[A-Z])\.\s*$")  # shortcut: English titles and initials, add others as needed
+TITLE = re.compile(r"\b(?:Mr|Mrs|Dr|St|[A-Z])\.\s*$")  # English titles and initials; add others as needed
 
 
 def page_name(page: dict) -> str:
@@ -38,7 +37,6 @@ def page_name(page: dict) -> str:
     return str(page["page_index"] + 1)
 
 
-@functools.cache
 def page_names(book: str) -> dict[int, str]:
     """page_index -> the name a citation shows, for every page of a clean book."""
     data = json.loads((CLEAN_DIR / f"{book}.json").read_text(encoding="utf-8"))

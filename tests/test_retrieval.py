@@ -124,16 +124,17 @@ def test_hybrid_fuses_the_vector_and_keyword_rankings(loaded):
 
 
 @pytest.mark.db
-def test_the_keyword_index_is_built_once_per_book_and_chunk_count(loaded, monkeypatch):
+def test_the_keyword_index_is_built_once_until_the_book_is_ingested_again(loaded, monkeypatch):
     built = []
     real = retrieval.BM25
     monkeypatch.setattr(retrieval, "BM25", lambda texts: built.append(len(texts)) or real(texts))
     retrieve("closest", "a_novel", 3, loaded, mode="keyword")
     retrieve("far", "a_novel", 3, loaded, mode="hybrid")
     assert built == [4]
-    load(loaded, UNITS[:2], VECTORS[:2], MODEL, SETTINGS)  # a_novel again, now with 2 chunks
-    retrieve("far", "a_novel", 3, loaded, mode="keyword")
-    assert built == [4, 2]
+    second = [{**u, "text": "second edition"} for u in UNITS if u["book"] == "a_novel"]  # as many chunks as before
+    load(loaded, second, VECTORS[:4], MODEL, SETTINGS)
+    assert len(retrieve("edition", "a_novel", 3, loaded, mode="keyword")) == 3
+    assert built == [4, 4]
 
 
 def add_summary(conn, book, level, chapter, first, last, text, embedding):
@@ -155,7 +156,7 @@ def test_use_summaries_keeps_the_k_chunks_and_adds_the_2_best_summaries_after_th
     with_summaries = retrieve("any question", "a_novel", k, loaded, use_summaries=True)
     assert with_summaries[:len(chunks)] == chunks  # exactly what vector search returns without summaries
     added = with_summaries[len(chunks):]
-    assert len(added) == retrieval.S_SUMMARIES == 2
+    assert len(added) == retrieval.MAX_SUMMARIES == 2
     assert added[0] == {"text": "a chapter summary", "pages": [1, 2], "chapter": "One", "score": pytest.approx(1.0),
                         "summary": "chapter"}
     assert (added[1]["text"], added[1]["pages"], added[1]["summary"]) == ("another chapter summary", [3, 4], "chapter")

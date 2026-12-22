@@ -1,10 +1,12 @@
 import uuid
+from contextlib import nullcontext
 
 import psycopg
 import pytest
+import requests
 from pgvector.psycopg import register_vector
 
-from rag import db
+from rag import db, llm
 
 
 @pytest.fixture
@@ -25,3 +27,25 @@ def conn():
     finally:
         connection.execute(f"DROP SCHEMA {schema} CASCADE")
         connection.close()
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    """db.connect() faked: this list holds every connection it opened, each a bare object."""
+    connections = []
+
+    def connect():
+        connections.append(object())
+        return nullcontext(connections[-1])
+
+    monkeypatch.setattr(db, "connect", connect)
+    return connections
+
+
+@pytest.fixture
+def ollama():
+    """Skips the test if Ollama isn't reachable."""
+    try:
+        llm.SESSION.get(f"{llm.BASE_URL}/models", timeout=5)
+    except requests.RequestException:
+        pytest.skip("Ollama isn't reachable")

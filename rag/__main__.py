@@ -4,7 +4,7 @@ from pathlib import Path
 
 import psycopg
 
-from rag import db, llm
+from rag import db
 from rag.answer import answer, page_names, pages_text, span_text, summary_label
 from rag.chunk import book_title
 from rag.ingest import ingest
@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> None:
             print_answer(answer(args.question, args.book, mode=args.mode, use_summaries=args.summaries))
     except psycopg.OperationalError as e:
         sys.exit(db.not_reachable(e))
-    except (ValueError, RuntimeError, llm.LLMError, FileNotFoundError) as e:  # bad PDF or book, no .env, Ollama trouble
+    except (ValueError, RuntimeError, FileNotFoundError) as e:  # bad PDF or book, no .env, Ollama trouble
         sys.exit(str(e))
 
 

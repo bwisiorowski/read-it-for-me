@@ -42,6 +42,6 @@ def judge(question: str, expected_answer: str, model_answer: str, refused: bool)
 
 def supported(checks: dict) -> bool:
     """Whether the answer cites an excerpt holding the question's evidence, from grade()'s checks: no model involved."""
-    # shortcut: needs the eval's evidence quotes, so only eval questions get it; real questions need an LLM check
+    # needs the eval's evidence quotes, so only eval questions get it: any other question would need an LLM check
     # that each cited excerpt supports its sentence
     return checks["evidence_retrieved"] and checks["evidence_cited"]
