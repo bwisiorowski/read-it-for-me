@@ -29,7 +29,7 @@ body {
   color: var(--ink);
 }
 
-/* the logo's own cream, so the picture has no edges, in dark mode too */
+/* cream in dark mode too, as the logo's letters are dark brown */
 aside {
   --ink: var(--brown);
   --paper: var(--cream);

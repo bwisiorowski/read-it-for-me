@@ -39,6 +39,11 @@ test('a failed request throws its message', async (t) => {
   await assert.rejects(request('/api/books/c_novel/summaries'), { message: "c_novel isn't in the database" })
 })
 
+test('a server that is down is named', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+  await assert.rejects(request('/api/books'), { message: 'no answer from the API: is python -m api running?' })
+})
+
 test('a job says what it is doing to its book', () => {
   assert.equal(describeJob(job('queued')), 'White Nights is in the queue...')
   assert.equal(describeJob(job('running')), 'Reading and indexing White Nights...')

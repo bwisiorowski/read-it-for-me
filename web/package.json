@@ -1,13 +1,11 @@
 {
-  "name": "web",
+  "name": "read-it-for-me",
   "private": true,
-  "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview",
     "types": "openapi-typescript http://127.0.0.1:8000/openapi.json -o src/schema.ts",
     "test": "node --test"
   },

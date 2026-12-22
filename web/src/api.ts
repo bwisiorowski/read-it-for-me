@@ -8,17 +8,21 @@ export type Summaries = components['schemas']['Summaries']
 export type Summary = components['schemas']['Summary']
 type ValidationError = components['schemas']['ValidationError']
 
+const NO_ANSWER = 'no answer from the API: is python -m api running?'
+
 export function errorMessage(status: number, body: unknown): string {
   const detail = (body as { detail?: string | ValidationError[] } | null)?.detail
   if (typeof detail === 'string') return detail
   // a request that didn't validate lists its problems
   if (Array.isArray(detail)) return detail.map((p) => `${p.loc.at(-1)}: ${p.msg}`).join('; ')
-  if (status === 502) return 'no answer from the API: is python -m api running?' // the Vite proxy's answer then
+  if (status === 502) return NO_ANSWER // the Vite proxy's answer then
   return `the API answered ${status}: see its terminal for the error` // a 500 is plain text, not JSON
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init)
+  const response = await fetch(path, init).catch(() => {
+    throw new Error(NO_ANSWER) // the browser only says "Failed to fetch"
+  })
   const body = await response.json().catch(() => null)
   if (!response.ok) throw new Error(errorMessage(response.status, body))
   return body as T
