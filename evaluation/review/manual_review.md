@@ -1,17 +1,12 @@
-# Manual review of eval/answers_run1.json
+# Manual review of the first two runs
 
-Run: `run_answers.py`, chunks2000, k=8, qwen2.5-14b-8k, temperature 0, system prompt with NOT_IN_BOOK, the citation example and the anti-hedge rule.
-Each answer was read against the expected answer and the full text of the excerpts it cites.
+60 answers to the first 30 questions, 15 about White Nights and 15 about When the Sleeper Wakes. Each one was read against the expected answer and the excerpts it cites. Both runs used k = 8, chunks of 2000 characters and qwen2.5-14b-8k at temperature 0. In run 1 (`answers_run1.json`) the model answers in free text, in run 2 (`answers_run2.json`) in JSON.
 
-Verdicts compare the answer with the expected answer only: **correct**, **partly** (right but incomplete), **wrong**, **refused: miss** (refused, and the evidence wasn't in the 8 excerpts), **refused: right** (the book can't answer it).
+The verdict only compares an answer with the expected one. It's correct, partly (right but incomplete) or wrong. A refusal is a miss if the book has the answer and the evidence wasn't among the 8 excerpts, and right if the book doesn't have it.
 
-Supported: **yes** if the excerpts the answer cites say what it says (paraphrase allowed, a side detail aside), **no** if they don't, **–** for a refusal. It's separate from the verdict: an off-topic answer copied from an excerpt is supported and wrong. 
+Supported means that the cited excerpts say what the answer says, apart from a side detail. That's a separate question: an answer that copies an off-topic passage is supported and wrong.
 
-Relabels, all made after seeing the judge's verdicts (see "Judge check" below):
-
-- **Run 2 #5 and #7:** wrong to partly. Their "wrong" was about grounding, which the supported column now holds.
-- **Run 2 #1:** correct to partly. "A punishment for her misbehavior" misses the blind grandmother who couldn't watch her, and "until she became a better girl". The judge was right; my verdict was generous.
-- **Run 2 #6:** correct to partly, the Polish #1 graded the same way: it has the "better girl" condition but not the blind grandmother. The judge says correct, so this relabel lowers agreement.
+Four verdicts of run 2 were changed after comparing them with the judge's. #5 and #7 went from wrong to partly, because they had only been marked down for missing support, and that has its own column now. #1 and #6, the same question in English and Polish, went from correct to partly, because they leave out that the grandmother is blind and couldn't watch her. Before that, run 2 had 13 correct and 8 wrong.
 
 ## Per question
 
@@ -48,32 +43,28 @@ Relabels, all made after seeing the judge's verdicts (see "Judge check" below):
 | 29 | How old does Graham work out he is? | wrong | yes | wrong | yes | “More than two hundred years [3]”: how long he slept, not his age (233). Page 61 not retrieved; it should have refused. |
 | 30 | What is Graham’s first name? | wrong | no | wrong | no | “Graham [1][7]”: the book never gives a first name. The cited excerpts only mention Graham. |
 
-## Counts
+## Run 1
 
 | | |
 |---|---|
 | Answerable questions | 28 |
 | correct / partly / wrong / refused: miss | 14 / 4 / 4 / 6 |
-| Unanswerable questions | 2: one refused (15), one answered (30) |
+| Unanswerable questions | 2: one refused (#15), one answered (#30) |
 | Evidence among the 8 excerpts | 18 of 28 |
-| ...of those: correct / partly / wrong | 14 / 3 / 1 |
+| of those: correct / partly / wrong | 14 / 3 / 1 |
 | Evidence missing | 10 of 28 |
-| ...of those: refused / answered | 6 / 4 (one partly right, three wrong) |
-| Facts not in any excerpt | one claim (23, “influence in the Council”) |
+| of those: refused / answered | 6 / 4 (one partly right, three wrong) |
+| Facts not in any excerpt | one claim (#23, "influence in the Council") |
 
-## What the review shows
+Most is lost in retrieval. When the evidence is among the excerpts, 17 of 18 answers are right or partly right. It's missing for both endings (#5, #20), the insomnia scene in two languages (#16, #21), the first two meetings (#7, #3), London (#19), Warming (#23) and two exact numbers (#18, #29). Without it the model refused 6 times and guessed 4 times.
 
-1. **Retrieval is the main loss.** When the evidence is in the 8 excerpts, 17 of 18 answers are right or partly right. When it isn’t, the best case is a refusal. Missed: both endings (5, 20), the insomnia scene in two languages (16, 21), London (19), the first meeting (7), and the exact numbers (18, 29).
-2. **With the evidence missing, the model refuses 6 times and guesses 4 times.** The guesses are the hedge (18), the wrong quantity (29), a wrong moment followed by the token in the text (3), and the mostly right Warming answer (23).
-3. **The first-name question now gets a wrong answer.** “Graham” passes every check: one sentence, cited, no problems.
-4. **Long answers put all citations at the end.** 1, 2, 4, 17 and 24 cite once after a paragraph. The per-sentence rule in the prompt holds only for one-sentence answers.
-5. **Over-citation hides wrong answers.** 12 cites all 8 excerpts, 22 and 24 cite 7, 17 cites 6. The validator only checks that a number is there, and grade() counts the evidence as cited if any cited excerpt has it, so 12 counts as evidence_cited and 18 as page_cited.
-6. **Validator false alarms:** “E. Warming” is cut at the initial (23); a quote of several sentences with one citation gets one warning per sentence (2).
-7. **NOT_IN_BOOK inside an answer** (3) is not a refusal, by design, but the user then sees the raw token.
+Some wrong answers pass every check. "Graham" as a first name (#30) is one sentence with a citation, so nothing is flagged. #12 cites all 8 excerpts, which counts as citing the evidence. Long answers (#1, #2, #4, #17, #24) have their citations at the end of a paragraph, although the prompt asks for one after each sentence.
 
-## Run 2: structured output
+Two of the problems were bugs, and both are fixed. In #3 `NOT_IN_BOOK` stood inside a longer answer, so it didn't count as a refusal and the reader got to see it. In #23 "E. Warming" was cut after the initial, which gave a false warning. The fixes were checked on the saved replies of run 1, without asking the model again.
 
-Same retrieval (chunks2000, k=8). The model replied in JSON, `{in_book, sentences: [{text, cites, quote}]}`, enforced by Ollama through `response_format` on `/v1`, with max_tokens 1000. Answers in `eval/answers_run2.json`.
+## Run 2, answers in JSON
+
+The excerpts are the same as in run 1. The model had to reply with `{in_book, sentences: [{text, cites, quote}]}`, which Ollama enforces through `response_format`.
 
 | Answerable (28) | Run 1 | Run 2 |
 |---|---|---|
@@ -85,42 +76,25 @@ Same retrieval (chunks2000, k=8). The model replied in JSON, `{in_book, sentence
 | sentences without a citation | 16 | 0 |
 | total time | 71 s | 92 s |
 
-Each question's run 2 verdict is in the "Run 2" column of the per-question table. Worse in run 2: #2 (half the promise), #4 (a passage about something else), and #5, #7, #19, which run 1 refused. #5 and #7 are partly right by luck: the excerpts they cite don't say so. #19, "What is London like when he wakes?", is answered with the book's last page. Nothing moved up a class. #22 now cites only [1], and #24 cites each of its five sentences. #30 is still "Graham".
+No answer got a better verdict than in run 1, apart from two refusals that became lucky guesses (#5, #7). #2 has only half of the promise, #4 is about something else, and #19 describes London with the last page of the book.
 
-- **Did the citations-at-the-end problem disappear?** Yes, by construction: each sentence carries its own cites. Partly because the answers got short: 23 of 26 are one sentence. Over-citation stays: #12 cites 5 excerpts, #17 cites 7.
-- **Did the hedges become refusals?** No. #18 is still "many years", now with a verbatim quote ("Many years," said the man with the red beard). #29 still gives how long he slept for his age. Refusals on retrieval misses fell from 6 to 3.
-- **Does the quote check flag #12 and #23?** No. Both quotes are verbatim in a cited excerpt: #12 quotes the narrator saying "Nastenka", #23 quotes "have charge of it", which supports half its sentence ("involved in the Council" is in no excerpt). The check proves a quote exists, not that it supports the sentence. It flagged 5 answers: #5 and #29 (guesses with stitched quotes, useful), #27 (right answer, quote joined across a line of dialogue), #11 and #25 (verbatim apart from quote marks, false alarms).
-- **Did answer quality drop?** Yes. Wrong answers rose from 4 to 6, two more answers are unsupported guesses where run 1 refused, and answers got shorter and less complete: #2 gives half the promise, #17 is just "Ostrog is the Boss.", #23 lost "cousin". Not tested: whether the prompt's one-sentence JSON example pushed the answers short.
+Every sentence has its citation now, because the format asks for one. But 23 of the 26 answers are a single sentence, and they leave more out. #17 is only "Ostrog is the Boss.", and #23 lost the "cousin". The example in the prompt had one sentence as well, which may be the reason. That wasn't tested.
 
-**Decision:** keep run 1's approach: free text, `NOT_IN_BOOK` and the per-sentence check. The structured-output code isn't kept. The two bugs are fixed:
+"Many years" (#18) is still there, now with a quote from the book. That shows what the quotes are worth: the code can check that a quote exists, but not that it backs up the sentence. #12 and #23 got through with real quotes that don't support them. Five answers were flagged. Two of them were guesses (#5, #29), one was right, with a quote joined across a line of dialogue (#27), and in the other two only the quotation marks differed (#11, #25).
 
-- **`NOT_IN_BOOK` anywhere in a reply now makes it a refusal,** so #3 refuses and the marker never shows.
-- **A single capital letter with a full stop doesn't end a sentence,** so "E. Warming" in #23 no longer gets a false warning.
+So the answers stayed in free text. The code of run 2 is on the branch `experiment/structured-output`.
 
-Both fixes were checked against run 1's saved replies. The 30 questions were not run again.
+## How well the judge agrees
 
-## Judge check (Stage 6)
+`evaluation/judge.py` gives the same verdict for 54 of the 60 answers (90%). Without the 11 refusals, which are decided in code, it's 43 of 49. No verdict changed when it ran three times.
 
-`check_judge.py` compares `judge.py` (qwen2.5-14b-8k, temperature 0, refusals decided in code) and the support score with the table above.
+That's not an independent check, because it started at 48 and got better by changing things after looking at these answers. Refusals moved into code, the judge's prompt was rewritten, the four verdicts above were changed, and two expected answers in `evaluation/questions.json` were made clearer. #26 now says that it's Graham's double, and #23 that Warming is his cousin.
 
-**Ground truth made explicit** in `eval/questions.json` (evidence quotes and pages unchanged). An expected answer states the fact in the question's terms; this fixes ambiguous ground truth, not the judge.
+In the six that are left, the judge
 
-- **#26:** "“Preparing your double.”" became "Preparing Graham’s double." A bare quote with "your" is ambiguous out of context.
-- **#23:** "A London solicitor and Graham’s next of kin." became "A London solicitor, Graham’s cousin and next of kin." Both facts are in the book: "next of kin to Graham" on page 15, "my cousin" on pages 28, 52 and 103.
+- takes something left out for a contradiction (run 1 #4, run 2 #23)
+- is too strict with one Polish answer and too kind to the other (#6 in both runs)
+- lowers a verdict because of extra details (run 2 #24)
+- gives partly for "more than two hundred years" when the answer is 233 (run 2 #29)
 
-**Correctness:** 54 of 60 agree (90%), or 43 of the 49 answers the model grades; the 11 refusals are decided in code and always agree. No verdict changed across 3 judge runs. How the number moved: 48 with the first rubric; 51 with refusals in code, the new rubric and the #5/#7 relabel; 54 after the ground-truth fixes (+3) and the #1 (+1) and #6 (−1) relabels. The 6 left:
-
-- **An omission read as a contradiction:** run 1 #4, run 2 #23.
-- **The Polish #6, both ways:** run 1 is judged partly although it has the "better girl" condition, run 2 correct although it lacks the blind grandmother.
-- **Extra details:** they still lower run 2 #24 to partly.
-- **Run 2 #29:** judged partly ("a range") where the manual verdict is wrong.
-
-**Support score:** `supported()` is true when grade() finds the question's evidence in an excerpt the answer cites. It agrees with the manual column on 40 of 49 answers (82%). It never said supported where the manual said no (0 of 5). It missed 9 supported answers: ones built from other passages than the eval's evidence quote (#18, #23, #29 in both runs) and faithful copies of off-topic text (run 2 #3, #4, #19).
-
-- **Limit:** it depends on the eval's evidence quotes, so it only works on eval questions. Real user questions would need an LLM support check: does each cited excerpt support its sentence? That's a possible later stage, not needed now.
-
-## Candidates for the next stage
-
-- Retrieval: try a larger k, or rewriting the question into a search query, for the 10 misses. Questions about the ending need something other than nearest chunks.
-- Citations: count an answer that cites more than half the excerpts as a problem; check that a cited excerpt shares words with the sentence that cites it.
-- Prompt: compare against the previous wording, which refused the first-name question.
+`supported()` in the same file says yes if an answer cites an excerpt with the question's evidence in it. It agrees with the table on 40 of 49 answers (82%), and never says yes where the table says no. The 9 that it misses either use another passage than the one quoted as evidence (#18, #23 and #29 in both runs) or copy an off-topic passage (run 2 #3, #4 and #19). It needs the evidence quotes, so it only works for these questions.
