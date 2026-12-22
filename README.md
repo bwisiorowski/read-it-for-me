@@ -5,6 +5,10 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://github.com/bwisiorowski/read-it-for-me/actions/workflows/tests.yml"><img src="https://github.com/bwisiorowski/read-it-for-me/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+</p>
+
 Ask a question about a book PDF and get an answer with the pages it comes from. It also writes chapter and book summaries and refuses to answer questions the book doesn't cover instead of hallucinating (well, mostly). Everything runs locally on Ollama and PostgreSQL with pgvector, so there are no API keys. You can use it in the browser or from the command line.
 
 ![A question about When the Sleeper Wakes with its answer, and the PDF open at the cited page](docs/page.png)
