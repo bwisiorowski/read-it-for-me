@@ -1,6 +1,13 @@
-# read-it-for-me
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+    <img src="docs/logo.png" alt="Read It For Me" width="380">
+  </picture>
+</p>
 
-Ask a question about a book PDF and get an answer with the pages it comes from. It also writes chapter and book summaries and refuses to answer questions the book doesn't cover instead of hallucinating (well, mostly). Everything runs locally on Ollama and PostgreSQL with pgvector, so there are no API keys.
+Ask a question about a book PDF and get an answer with the pages it comes from. It also writes chapter and book summaries and refuses to answer questions the book doesn't cover instead of hallucinating (well, mostly). Everything runs locally on Ollama and PostgreSQL with pgvector, so there are no API keys. You can use it in the browser or from the command line.
+
+![A question about When the Sleeper Wakes with its answer, and the PDF open at the cited page](docs/page.png)
 
 ## Why I built this
 
@@ -21,7 +28,7 @@ Sources:
   [3] pages 99, 100, CHAPTER XI. THE OLD MAN WHO KNEW EVERYTHING
 ```
 
-The model cites excerpt numbers, never pages. The code maps each number to its excerpt's pages and chapter, so a citation can't name a page the excerpt doesn't come from.
+The model only cites excerpt numbers. The pages and the chapter are looked up in code afterwards, so a citation can't have a made-up page number.
 
 ## How it works
 
@@ -33,13 +40,15 @@ The model cites excerpt numbers, never pages. The code maps each number to its e
 6. For a question, find the 8 closest chunks by exact vector search (`rag/retrieval.py`).
 7. Let qwen2.5:14b answer from those excerpts, citing them as [n], and turn each citation into page numbers (`rag/answer.py`).
 
-Steps 1 to 5 are `python -m rag ingest` (`rag/ingest.py`). Cleaning sorts pages into blank, contents, front matter, body and back matter, takes the chapters from the PDF's bookmarks, and removes running headers and page numbers while keeping the printed number for citations.
+Steps 1 to 5 are `python -m rag ingest` (`rag/ingest.py`). Cleaning sorts the pages into blank, contents, front matter, body and back matter and takes the chapters from the PDF's bookmarks. It also removes running headers and page numbers (the printed number is kept for citations).
 
 Summaries are built bottom-up (`rag/summarize.py`): each chunk, then each chapter, then parts of about 8 chapters, then the whole book.
 
+The web page (`web/`, React and TypeScript) talks to a FastAPI server (`api/`), which runs the same code as the command line. Adding and summarizing a book happens in the background, because a summary of a whole book can take several minutes, and you can ask questions in the meantime.
+
 ## Quick start
 
-You need Python 3.12, Docker and Ollama.
+You need Python 3.12, Docker and Ollama, plus Node.js 22.18 or newer to build the web page.
 
 1. Clone the repository:
 
@@ -76,7 +85,7 @@ You need Python 3.12, Docker and Ollama.
    cp .env.example .env
    ```
 
-4. Start PostgreSQL with pgvector. It listens on 127.0.0.1:5432 only.
+4. Start PostgreSQL with pgvector. It only listens on your own computer, on port 5432. If that port is taken, set another `POSTGRES_PORT` in `.env`.
 
    ```
    docker compose up -d
@@ -93,9 +102,27 @@ You need Python 3.12, Docker and Ollama.
 
    Ollama is expected at `http://127.0.0.1:11434/v1`. To change that, set the environment variable `LLM_BASE_URL`; it isn't read from `.env`.
 
-6. Create a `data/pdfs/` folder in the project root (a fresh clone doesn't have one) and put a book PDF in it. The file name becomes the book's name, so `data/pdfs/my_book.pdf` is `my_book`. [Limitations](#limitations) says what the PDF needs.
+### In the browser
 
-7. Ingest, ask, summarize:
+Build the web page once, then start the server:
+
+```
+cd web
+npm install
+npm run build
+cd ..
+python -m api
+```
+
+Open http://127.0.0.1:8000, drop a book PDF into the box and press Upload. When it's ready, pick it from the list and ask your question. Click the page numbers under the answer to open them in the PDF. [Limitations](#limitations) says what the PDF needs.
+
+There's no login, so the server only listens on your own computer. The API docs are at http://127.0.0.1:8000/docs.
+
+### From the CLI
+
+1. Create a `data/pdfs/` folder in the project root (a fresh clone doesn't have one) and put a book PDF in it. The file name becomes the book's name, so `data/pdfs/my_book.pdf` is `my_book`. [Limitations](#limitations) says what the PDF needs.
+
+2. Ingest, ask, summarize:
 
    ```
    python -m rag ingest data/pdfs/my_book.pdf
@@ -114,7 +141,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-Tests marked `db` and `ollama` are skipped when PostgreSQL or Ollama isn't reachable, and a few that need the White Nights files in `data/` are skipped without them.
+Tests marked `db` and `ollama` are skipped when PostgreSQL or Ollama isn't reachable, and a few that need the White Nights files in `data/` are skipped without them. The web page has its own tests: `npm test` in `web/`.
 
 ## Results
 
@@ -124,7 +151,7 @@ I test the app on 47 questions about three books, 4 of which ask for something t
 |---|---|---|---|---|---|
 | v1 | 25 | 4 | 5 | 9 | 23 of 47 |
 
-The verdicts count the 43 questions the book answers. A judge (`evaluation/judge.py`, the same local model) compares each answer with the expected one and gives its verdict in a fixed JSON format, while refusals are detected in code. An answer is good when it's correct and cites the excerpt with the evidence, or, for a question the book doesn't answer, when it's refused.
+The first four columns only count the 43 questions that the book answers. A judge (`evaluation/judge.py`, the same local model) compares each answer with the expected one and returns a verdict as JSON; refusals are detected in code. To be good, an answer has to be correct and cite the excerpt with the evidence. If the book doesn't answer the question, the good answer is a refusal.
 
 I chose the settings on the first two books and added The King in Yellow afterwards; it did as well or better than the other two. The numbers per book are in [notes/v1.md](notes/v1.md).
 
@@ -135,6 +162,8 @@ No books are included. To reproduce the results, get the three test books and sa
 | White Nights, in Constance Garnett's translation | PDF from TheVirtualLibrary.org | `white_nights.pdf` |
 | When the Sleeper Wakes | [Project Gutenberg eBook #775](https://www.gutenberg.org/ebooks/775) | `when_the_sleeper_wakes.pdf` |
 | The King in Yellow | [Project Gutenberg eBook #8492](https://www.gutenberg.org/ebooks/8492) | `the_king_in_yellow.pdf` |
+
+Project Gutenberg has no PDFs of the last two, so convert the EPUBs with calibre. The pages may break in other places than in mine. That only changes the `page@` columns of `evaluation.search`, because the rest is matched by quotes from the books.
 
 Then ingest them and run:
 
@@ -149,27 +178,26 @@ python -m evaluation.answers --compare v1 my-run
 ## What I tried that didn't work
 
 - I tried overlapping chunks, and putting the book title in front of each chunk before embedding it. Neither found more evidence than plain 2000-character chunks (18 against 19 questions in the top 10), so I dropped both ([notes/stage3.md](notes/stage3.md)).
-- I tried making the model answer in JSON, with citations and a supporting quote for each sentence. 23 of 26 answers shrank to one sentence, and my first hand review found 13 correct and 8 wrong against 14 and 4 for free text, so I kept free text ([notes/stage5.md](notes/stage5.md), branch `experiment/structured-output`).
-- I added BM25 keyword search and hybrid search. Hybrid found the evidence for 15 of 28 questions in the top 8 against 18 for vector search, and the best variant reached 19, short of the +2 I had set as the bar, so vector search stays the default and keyword and hybrid are only `--mode` options ([notes/stage7.md](notes/stage7.md), branch `experiment/hybrid-variants`).
-- I tried adding chapter and book summaries to the excerpts. Good answers went from 14 to 13 of 30, and questions about the ending got answered but wrongly, so summaries are off unless you pass `--summaries` ([notes/stage8.md](notes/stage8.md)).
+- I tried making the model answer in JSON, with citations and a supporting quote for each sentence. 23 of 26 answers shrank to one sentence, and my first hand review found 13 correct and 8 wrong against 14 and 4 for free text. I went back to free text ([notes/stage5.md](notes/stage5.md), branch `experiment/structured-output`).
+- I added BM25 keyword search and hybrid search. Hybrid found the evidence for 15 of 28 questions in the top 8 against 18 for vector search. The best variant reached 19, but I had set the bar at +2, so vector search is still the default. You can try the other two with `--mode` ([notes/stage7.md](notes/stage7.md), branch `experiment/hybrid-variants`).
+- I tried adding chapter and book summaries to the excerpts. Good answers went from 14 to 13 of 30, and questions about the ending did get an answer, just a wrong one. Summaries are off unless you pass `--summaries` ([notes/stage8.md](notes/stage8.md)).
 
-The details behind every decision are in my development log, [notes/](notes/).
+The notes have all the numbers, and my guesses at why it went that way.
 
 ## Limitations
 
 - Questions about how a story ends are often refused, like both such questions on The King in Yellow.
 - Polish answers can drift into other languages: "Jak umiera Boris?" was answered in Polish mixed with Russian, and the judge still rated it correct.
 - Some answers put all their citations at the end or cite nothing, which gave 9 of the 47 v1 answers validation problems.
-- Some questions the book doesn't answer still get an answer, such as "What is Graham’s first name?" answered with "Graham".
+- Some questions the book doesn't answer still get an answer, such as "What is Graham's first name?" answered with "Graham".
 - Only text PDFs work, because there's no OCR.
-- Citations read their page names from `data/clean/`, so `data/` has to stay with the database.
+- Citations read their page names from `data/clean/`. If you move the database, take `data/` with it.
 - The tables are only created when they don't exist, so a schema change needs `docker compose down -v`, which deletes the database, and a new ingest.
 - I have only tested it on English books.
-- The PDF needs bookmarks whose titles match the chapter headings, which an EPUB converted to PDF with calibre has. Without those bookmarks, answers still work but have no chapter names, and summarizing a longer book will most likely fail because the whole book becomes one chapter that doesn't fit one prompt.
+- The PDF needs bookmarks whose titles match the chapter headings. An EPUB converted to PDF with calibre has them. Without them the answers still work, only without chapter names, but summarizing a longer book will most likely fail because the whole book becomes one chapter that doesn't fit one prompt.
 
-## Roadmap (v2)
+## Roadmap
 
-- A FastAPI backend and a web frontend.
 - Polish books and questions.
 
 ## License
